@@ -73,6 +73,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		showMain()
 		#if DEBUG
 		if let dir = ProcessInfo.processInfo.environment["UVPN_SNAPSHOTS"] { runSnapshots(to: dir) }
+		// UVPN_DEMO=<profile>: connect it 3 s after launch, for recording
+		if let p = ProcessInfo.processInfo.environment["UVPN_DEMO"] {
+			Task {
+				try? await Task.sleep(for: .seconds(3))
+				app.connect(p)
+			}
+		}
 		#endif
 	}
 

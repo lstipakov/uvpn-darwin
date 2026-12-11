@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // The peers, a row each, sorted by state then name (never by traffic: rows
 // would jump).  Up to three all show their details; more, one at a time,
-// opened with a click.  A new order waits until the states have held still
-// for a moment, so peers coming up one after another move once, together.
+// opened with a click.  The order changes at most every 1.5 s, so peers
+// coming up one after another move in groups, never more than 1.5 s late.
 //
 // Copyright (C) 2026 Clavenza Srl
 // Author: Lev Stipakov <lev@lestisoftware.fi>
@@ -18,7 +18,7 @@ struct PeerList: View {
 	@State private var open = "" // the one open, among many
 	@State private var closed: Set<String> = [] // the ones closed, among few
 	@State private var order: [String] = [] // as shown: the sorted order, a moment late
-	static let settle: Duration = .milliseconds(1500)
+	@State private var reordered = Date.distantPast
 
 	func expanded(_ p: Peer) -> Bool {
 		model.peers.count <= PeerList.few ? !closed.contains(p.name) : p.name == open
@@ -58,8 +58,13 @@ struct PeerList: View {
 				order = sorted
 				return
 			}
-			try? await Task.sleep(for: PeerList.settle)
-			guard !Task.isCancelled else { return }
+			guard order != sorted else { return }
+			let wait = reordered.addingTimeInterval(1.5).timeIntervalSinceNow
+			if wait > 0 {
+				try? await Task.sleep(for: .seconds(wait))
+				guard !Task.isCancelled else { return }
+			}
+			reordered = Date()
 			withAnimation(.smooth(duration: 0.35)) { order = sorted }
 		}
 	}
