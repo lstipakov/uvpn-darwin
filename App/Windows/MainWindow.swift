@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // uvpn's window: translucent and dark, a fixed width, the height of what
-// it shows unless the user sets one; closing it, or Esc, hides it.
+// it shows unless the user sets one; closing it hides it, uvpn runs on.
 //
 // Copyright (C) 2026 Clavenza Srl
 // Author: Lev Stipakov <lev@lestisoftware.fi>
@@ -8,9 +8,7 @@
 import AppKit
 import SwiftUI
 
-/// Esc hides it, as the close button does
 final class HidingWindow: NSWindow {
-	override func cancelOperation(_ sender: Any?) { orderOut(nil) }
 	override var canBecomeKey: Bool { true }
 }
 

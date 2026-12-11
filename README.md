@@ -6,7 +6,7 @@ Author: Lev Stipakov <lev@lestisoftware.fi>
 
 # uvpn for macOS
 
-The Mac app for [uvpn](https://github.com/microvpn/uvpn): a menu-bar icon and
+The Mac app for [uvpn](https://github.com/microvpn/uvpn): a standard Mac app with a menu-bar item and
 one window, dark and translucent, showing the connection, its traffic and its
 peers, with a log and a map.
 
