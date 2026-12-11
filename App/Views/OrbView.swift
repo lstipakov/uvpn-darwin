@@ -70,8 +70,11 @@ struct GraphView: View {
 		ZStack(alignment: .top) {
 			TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !animate)) { _ in
 				// how far into the second since the last sample
-				let since = model.sampledAt == 0 ? 0 : Double(AppController.nowMs() &- model.sampledAt) / 1000
-				let phase = animate ? min(max(since, 0), 1) : 0
+				// signed: a sample is stamped on the second, up to 100 ms after its poll
+				let since = model.sampledAt == 0 ? 0 : Double(Int64(bitPattern: AppController.nowMs() &- model.sampledAt)) / 1000
+				// up to 2: a late sample doesn't stop the scroll; the newest
+				// value holds to the edge, and the grid lines up when it comes
+				let phase = animate ? min(max(since, 0), 2) : 0
 				Canvas { g, size in GraphView.draw(&g, size: size, model: model, phase: phase) }
 			}
 			HStack {

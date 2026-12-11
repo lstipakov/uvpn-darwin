@@ -204,9 +204,16 @@ public struct Model: Sendable {
 	// second: dividing by our own interval would make every other second 0
 	// and the next double.  Between readings a peer keeps its rate; with
 	// none for staleMs it has none.
+	//
+	// Samples keep to a grid of whole seconds, so the graph scrolls evenly:
+	// a poll up to earlyMs early still counts, and the sample is stamped on
+	// the grid, not at the poll.  Gated on the poll's own time, a poll that
+	// came a few ms under a second after the last was skipped, and the graph
+	// stood still until the next.  After a gap of gapMs the grid starts again.
+	public static let earlyMs: UInt64 = 100, gapMs: UInt64 = 3000
 	private mutating func sample(_ now: UInt64) {
 		let staleMs: UInt64 = 5000
-		if sampleAt != 0 && now &- sampleAt < 1000 { return }
+		if sampleAt != 0 && now &+ Model.earlyMs < sampleAt &+ 1000 { return }
 		rate = Rate()
 		var next: [Seen] = []
 		for i in peers.indices {
@@ -247,9 +254,12 @@ public struct Model: Sendable {
 			rate.tx += p.rate.tx
 		}
 		seen = next
+		var stamp = now
 		if sampleAt != 0 {
 			// each second since the last sample, at the average
-			let n = min(Int((now - sampleAt) / 1000), Model.history)
+			let secs = (now &+ Model.earlyMs &- sampleAt) / 1000
+			if now &- sampleAt < Model.gapMs { stamp = sampleAt + 1000 * secs }
+			let n = min(Int(secs), Model.history)
 			for _ in 0..<n { history.append(rate) }
 			if history.count > Model.history { history.removeFirst(history.count - Model.history) }
 			peak = Rate()
@@ -258,6 +268,6 @@ public struct Model: Sendable {
 				peak.tx = Swift.max(peak.tx, r.tx)
 			}
 		}
-		sampleAt = now
+		sampleAt = stamp
 	}
 }

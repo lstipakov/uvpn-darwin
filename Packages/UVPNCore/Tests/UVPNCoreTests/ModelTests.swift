@@ -167,3 +167,31 @@ func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-6 }
 		#expect(!m.peers[1].rated)
 	}
 }
+
+@Suite struct GridTests {
+	// polls a little early or late each make one sample, on whole seconds
+	@Test func jitter() {
+		var m = Model()
+		var t: UInt64 = 10000
+		m.update(status("connected", [up("a", 0, 0)]), nowMs: t)
+		#expect(m.sampledAt == 10000)
+		for (k, d) in [984, 1016, 999, 950, 1050, 1001, 985].enumerated() {
+			t += UInt64(d)
+			m.update(status("connected", [up("a", 0, 0)]), nowMs: t)
+			#expect(m.sampledAt == 10000 + 1000 * UInt64(k + 1))
+			#expect(m.history.count == k + 1)
+		}
+	}
+
+	// too early is no sample; a gap of 3 s or more starts the grid again
+	@Test func earlyAndGap() {
+		var m = Model()
+		m.update(status("connected", [up("a", 0, 0)]), nowMs: 10000)
+		m.update(status("connected", [up("a", 0, 0)]), nowMs: 10850)
+		#expect(m.sampledAt == 10000 && m.history.isEmpty)
+		m.update(status("connected", [up("a", 0, 0)]), nowMs: 12100)
+		#expect(m.sampledAt == 12000 && m.history.count == 2)
+		m.update(status("connected", [up("a", 0, 0)]), nowMs: 15500)
+		#expect(m.sampledAt == 15500 && m.history.count == 5)
+	}
+}
