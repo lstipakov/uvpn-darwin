@@ -26,6 +26,8 @@ public struct Peer: Sendable, Equatable, Identifiable {
 	public var dns: [String] = [], domains: [String] = [] // no domains: for all names
 	public var routes: [String] = []
 	public var rate = Rate()
+	/// Its rate is known: uvpn has read its counters twice since it came up
+	public var rated = false
 
 	public var id: String { name }
 	public var isUp: Bool { state == "up" }
@@ -113,6 +115,8 @@ public struct Model: Sendable {
 	public init() {}
 
 	public var peersUp: Int { peers.filter(\.isUp).count }
+	/// Some peer's rate is known: the totals' rates mean something
+	public var rated: Bool { peers.contains(where: \.rated) }
 	public var isIdle: Bool { !serviceUp || state == "disconnected" }
 	public var isConnected: Bool { serviceUp && state == "connected" }
 	public var isBusy: Bool { serviceUp && (state == "connecting" || state == "disconnecting") }
@@ -125,6 +129,8 @@ public struct Model: Sendable {
 	}
 	private var seen: [Seen] = []
 	private var sampleAt: UInt64 = 0 // 0: none yet
+	/// When the last sample was taken (the clock update() is given); 0: none
+	public var sampledAt: UInt64 { sampleAt }
 
 	/// A status (or a failed call) at @nowMs, a monotonic clock.  The rates
 	/// move on once a second has passed since the last sample: polls may
@@ -174,6 +180,7 @@ public struct Model: Sendable {
 			tx &+= peers[i].tx
 			if let o = old.first(where: { $0.name == peers[i].name && $0.isUp }) {
 				peers[i].rate = o.rate
+				peers[i].rated = o.rated
 			}
 		}
 
@@ -184,7 +191,10 @@ public struct Model: Sendable {
 			sampleAt = 0
 			rate = Rate()
 			peak = Rate()
-			for i in peers.indices { peers[i].rate = Rate() }
+			for i in peers.indices {
+				peers[i].rate = Rate()
+				peers[i].rated = false
+			}
 		}
 		if !isIdle { sample(nowMs) }
 	}
@@ -204,10 +214,12 @@ public struct Model: Sendable {
 			defer { peers[i] = p }
 			if !p.isUp {
 				p.rate = Rate()
+				p.rated = false
 				continue
 			}
 			let at = now - min(UInt64(max(p.statsAge, 0)), now)
 			var s = seen.first { $0.name == p.name }
+			let real = s != nil // a reading of uvpn's to go from, not 0
 			if s == nil {
 				if sampleAt == 0 {
 					p.rate = Rate()
@@ -225,6 +237,7 @@ public struct Model: Sendable {
 				// counters that went back: it came up again, from 0
 				p.rate.rx = Double(p.rx >= o.rx ? p.rx - o.rx : p.rx) / secs
 				p.rate.tx = Double(p.tx >= o.tx ? p.tx - o.tx : p.tx) / secs
+				p.rated = p.rated || real
 				next.append(Seen(name: p.name, rx: p.rx, tx: p.tx, at: at))
 			} else {
 				if now &- o.at > staleMs { p.rate = Rate() }

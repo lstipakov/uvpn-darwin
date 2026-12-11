@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // The peers, a row each, sorted by state then name (never by traffic: rows
 // would jump).  Up to three all show their details; more, one at a time,
-// opened with a click.
+// opened with a click.  A new order waits until the states have held still
+// for a moment, so peers coming up one after another move once, together.
 //
 // Copyright (C) 2026 Clavenza Srl
 // Author: Lev Stipakov <lev@lestisoftware.fi>
@@ -16,6 +17,8 @@ struct PeerList: View {
 	static let few = 3
 	@State private var open = "" // the one open, among many
 	@State private var closed: Set<String> = [] // the ones closed, among few
+	@State private var order: [String] = [] // as shown: the sorted order, a moment late
+	static let settle: Duration = .milliseconds(1500)
 
 	func expanded(_ p: Peer) -> Bool {
 		model.peers.count <= PeerList.few ? !closed.contains(p.name) : p.name == open
@@ -32,7 +35,13 @@ struct PeerList: View {
 	}
 
 	var body: some View {
-		let peers = Format.sorted(model.peers)
+		let sorted = Format.sorted(model.peers).map(\.name)
+		let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+		let peers = model.peers.sorted { a, b in
+			let ra = rank[a.name] ?? Int.max, rb = rank[b.name] ?? Int.max
+			if ra != rb { return ra < rb }
+			return sorted.firstIndex(of: a.name)! < sorted.firstIndex(of: b.name)!
+		}
 		VStack(spacing: 0) {
 			ForEach(Array(peers.enumerated()), id: \.element.name) { i, p in
 				if i > 0 {
@@ -43,6 +52,30 @@ struct PeerList: View {
 		}
 		.clipShape(RoundedRectangle(cornerRadius: 8))
 		.card()
+		.task(id: sorted) {
+			// peers come or go: at once; only the order changed: once it settles
+			if Set(order) != Set(sorted) {
+				order = sorted
+				return
+			}
+			try? await Task.sleep(for: PeerList.settle)
+			guard !Task.isCancelled else { return }
+			withAnimation(.smooth(duration: 0.35)) { order = sorted }
+		}
+	}
+}
+
+/// A rate that rolls to its new value; a dash until it is known
+struct RateText: View {
+	var arrow: String
+	var value: Double
+	var known: Bool
+
+	var body: some View {
+		Text(known ? arrow + " " + Format.rate(value) : arrow + " –")
+			.contentTransition(.numericText(value: value))
+			.animation(.smooth(duration: 0.4), value: value)
+			.animation(.smooth(duration: 0.25), value: known)
 	}
 }
 
@@ -77,10 +110,10 @@ struct PeerRow: View {
 					.padding(.leading, 4)
 				Spacer(minLength: 4)
 				if peer.isUp {
-					Text("↓ " + Format.rate(peer.rate.rx))
+					RateText(arrow: "↓", value: peer.rate.rx, known: peer.rated)
 						.foregroundStyle(Theme.download)
 						.frame(width: 74, alignment: .trailing)
-					Text("↑ " + Format.rate(peer.rate.tx))
+					RateText(arrow: "↑", value: peer.rate.tx, known: peer.rated)
 						.foregroundStyle(Theme.upload)
 						.frame(width: 74, alignment: .trailing)
 						.padding(.trailing, 14)
@@ -102,6 +135,7 @@ struct PeerRow: View {
 					.transition(.opacity)
 			}
 		}
+		.animation(.smooth(duration: 0.3), value: peer.state)
 		.background(.white.opacity(open ? 0.035 : hover ? 0.025 : 0))
 		.overlay(alignment: .leading) {
 			if peer.redirect {

@@ -28,6 +28,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 	let app: AppController
 	let fit = WindowFit()
 	private var userSized = false, fittedPeers = -1
+	private var pending: DispatchWorkItem?
+	private var resizing = false // our own resize, not the user's
 
 	init(app: AppController, actions: MainActions) {
 		self.app = app
@@ -82,7 +84,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 		return false
 	}
 
-	func windowWillStartLiveResize(_ note: Notification) { userSized = true }
+	func windowWillStartLiveResize(_ note: Notification) {
+		if !resizing { userSized = true }
+	}
 
 	func windowDidChangeOcclusionState(_ note: Notification) {
 		app.windowVisible = window?.occlusionState.contains(.visible) ?? false
@@ -97,15 +101,24 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 				// watch again first: resizing makes SwiftUI measure again,
 				// and what it then says must not be missed
 				self?.observeFit()
-				self?.apply()
+				self?.applySoon()
 			}
 		}
 	}
 
+	/// A moment later: what changes together (a peer up, the tiles, the
+	/// list) makes one resize, not several
+	private func applySoon() {
+		pending?.cancel()
+		let w = DispatchWorkItem { [weak self] in self?.apply(animate: true) }
+		pending = w
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: w)
+	}
+
 	/// The height to what it shows: when that changes, unless the user chose
 	/// a height (until the peers change); within the screen
-	private func apply() {
-		guard let w = window, w.isVisible, !w.inLiveResize else { return }
+	private func apply(animate: Bool = false) {
+		guard let w = window, w.isVisible, !resizing, !w.inLiveResize else { return }
 		if fit.peers != fittedPeers {
 			fittedPeers = fit.peers
 			userSized = false
@@ -124,6 +137,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 		var y = old.maxY - frame.height
 		if y < screen.minY { y = screen.minY }
 		frame.origin = CGPoint(x: old.minX, y: y)
-		w.setFrame(frame, display: true, animate: false)
+		resizing = true
+		w.setFrame(frame, display: true, animate: animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+		resizing = false
 	}
 }

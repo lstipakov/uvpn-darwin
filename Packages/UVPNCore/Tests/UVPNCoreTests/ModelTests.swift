@@ -148,3 +148,22 @@ func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-6 }
 		#expect(near(m.rate.rx, 0))
 	}
 }
+
+@Suite struct RatedTests {
+	// a peer's rate is known only from its second reading on
+	@Test func rated() {
+		var m = Model()
+		m.update(status("connected", [up("a", 0, 0)]), nowMs: 10000)
+		#expect(!m.peers[0].rated && m.sampledAt == 10000)
+		m.update(status("connected", [up("a", 1000, 0)]), nowMs: 11000)
+		#expect(m.peers[0].rated)
+		m.update(status("connected", [up("a", 1000, 0), up("b", 0, 0)]), nowMs: 11500)
+		#expect(m.peers[0].rated && !m.peers[1].rated) // kept between samples
+		m.update(status("connected", [up("a", 2000, 0), up("b", 500, 0)]), nowMs: 12000)
+		#expect(!m.peers[1].rated) // from 0, not from a reading
+		m.update(status("connected", [up("a", 3000, 0), up("b", 900, 0)]), nowMs: 13000)
+		#expect(m.peers[1].rated && m.rated)
+		m.update(status("connected", [up("a", 3000, 0), "b kind=server state=down retry=3"]), nowMs: 14000)
+		#expect(!m.peers[1].rated)
+	}
+}

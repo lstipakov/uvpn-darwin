@@ -59,13 +59,21 @@ struct OrbView: View {
 	}
 }
 
-/// The last minute of traffic, download over upload, scaled to its peak
+/// The last minute of traffic, download over upload, scaled to its peak.
+/// It scrolls on between samples (a second apart) while frames may run:
+/// 15 a second, as the orb's pulse.
 struct GraphView: View {
 	var model: Model
+	var animate = false
 
 	var body: some View {
 		ZStack(alignment: .top) {
-			Canvas { g, size in GraphView.draw(&g, size: size, model: model) }
+			TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !animate)) { _ in
+				// how far into the second since the last sample
+				let since = model.sampledAt == 0 ? 0 : Double(AppController.nowMs() &- model.sampledAt) / 1000
+				let phase = animate ? min(max(since, 0), 1) : 0
+				Canvas { g, size in GraphView.draw(&g, size: size, model: model, phase: phase) }
+			}
 			HStack {
 				SectionLabel(text: "LAST 60 SECONDS")
 				Spacer()
@@ -79,7 +87,7 @@ struct GraphView: View {
 		.accessibilityLabel("Traffic in the last 60 seconds: peak download \(Format.rate(model.peak.rx)), peak upload \(Format.rate(model.peak.tx))")
 	}
 
-	static func draw(_ g: inout GraphicsContext, size: CGSize, model m: Model) {
+	static func draw(_ g: inout GraphicsContext, size: CGSize, model m: Model, phase: Double = 0) {
 		let l: CGFloat = 14, rt = size.width - 14, top: CGFloat = 34, bot = size.height - 12
 		for i in 1..<4 {
 			let y = top + (bot - top) * CGFloat(i) / 4
@@ -91,11 +99,13 @@ struct GraphView: View {
 		// at least 1 KB/s full height: an idle tunnel stays flat
 		let peak = max(m.peak.rx, m.peak.tx, 1024)
 		let n = Model.history, off = n - h.count
+		var plot = g
+		plot.clip(to: Path(CGRect(x: l, y: 0, width: rt - l, height: size.height)))
 		for k in 0..<2 {
 			let c = k == 0 ? Theme.download : Theme.upload
 			func pt(_ i: Int) -> CGPoint {
 				let v = k == 0 ? h[i].rx : h[i].tx
-				return CGPoint(x: l + (rt - l) * CGFloat(off + i) / CGFloat(n - 1),
+				return CGPoint(x: l + (rt - l) * (CGFloat(off + i) - CGFloat(phase)) / CGFloat(n - 1),
 					       y: bot - CGFloat(v / peak) * (bot - top) * 0.92)
 			}
 			var line = Path()
@@ -105,16 +115,19 @@ struct GraphView: View {
 				let a = pt(i - 1), b = pt(i)
 				line.addCurve(to: b, control1: CGPoint(x: (a.x + b.x) / 2, y: a.y), control2: CGPoint(x: (a.x + b.x) / 2, y: b.y))
 			}
+			// the newest value holds to the edge until the next sample
+			let last = pt(h.count - 1)
+			line.addLine(to: CGPoint(x: rt, y: last.y))
 			var area = line
-			area.addLine(to: CGPoint(x: pt(h.count - 1).x, y: bot))
+			area.addLine(to: CGPoint(x: rt, y: bot))
 			area.addLine(to: CGPoint(x: pt(0).x, y: bot))
 			area.closeSubpath()
-			g.fill(area, with: .linearGradient(Gradient(colors: [c.opacity(0.32), c.opacity(0)]),
+			plot.fill(area, with: .linearGradient(Gradient(colors: [c.opacity(0.32), c.opacity(0)]),
 							   startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: bot)))
-			var glow = g
+			var glow = plot
 			glow.addFilter(.blur(radius: 3))
 			glow.stroke(line, with: .color(c.opacity(0.5)), lineWidth: 2)
-			g.stroke(line, with: .color(c), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+			plot.stroke(line, with: .color(c), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
 		}
 	}
 }

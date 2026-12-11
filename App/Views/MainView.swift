@@ -28,10 +28,12 @@ struct MainView: View {
 				header
 				if m.isConnected {
 					TrafficTiles(model: m)
+						.transition(.opacity)
 						.padding(.top, 20)
-					GraphView(model: m)
+					GraphView(model: m, animate: animating)
 						.frame(height: 112)
 						.padding(.top, 10)
+						.transition(.opacity)
 				}
 				if !m.peers.isEmpty {
 					PeersHeader(model: m)
@@ -44,6 +46,7 @@ struct MainView: View {
 				}
 			}
 			.padding(.horizontal, Theme.margin)
+			.animation(.smooth(duration: 0.3), value: m.isConnected)
 			.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topHeight = $0 }
 
 			ScrollView(.vertical) {
@@ -245,11 +248,12 @@ struct TrafficTiles: View {
 		VStack(alignment: .leading, spacing: 2) {
 			Text(label).font(Theme.label).tracking(0.6).foregroundStyle(c.opacity(0.9))
 			HStack(alignment: .firstTextBaseline) {
-				Text(Format.rate(rate))
+				Text(model.rated ? Format.rate(rate) : "–")
 					.font(Theme.heading)
 					.monospacedDigit()
 					.foregroundStyle(Theme.text)
-					.contentTransition(.numericText())
+					.contentTransition(.numericText(value: rate))
+					.animation(.smooth(duration: 0.4), value: rate)
 				Spacer()
 				Text(Format.bytes(total))
 					.font(Theme.body)
