@@ -18,6 +18,6 @@ let package = Package(
 	],
 	targets: [
 		.target(name: "UVPNCore"),
-		.testTarget(name: "UVPNCoreTests", dependencies: ["UVPNCore"]),
+		.testTarget(name: "UVPNCoreTests", dependencies: ["UVPNCore"], resources: [.copy("Vectors")]),
 	]
 )
