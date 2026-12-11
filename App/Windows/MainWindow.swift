@@ -21,12 +21,16 @@ final class WindowFit {
 	var peers = -1
 }
 
+struct MainActions {
+	var showLog: () -> Void
+}
+
 final class MainWindowController: NSWindowController, NSWindowDelegate {
 	let app: AppController
 	let fit = WindowFit()
 	private var userSized = false, fittedPeers = -1
 
-	init(app: AppController) {
+	init(app: AppController, actions: MainActions) {
 		self.app = app
 		let w = HidingWindow(contentRect: NSRect(x: 0, y: 0, width: Theme.width, height: 640),
 				     styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -48,7 +52,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 		fx.material = .hudWindow
 		fx.blendingMode = .behindWindow
 		fx.state = .active
-		let host = NSHostingView(rootView: MainView(app: app, fit: fit))
+		let host = NSHostingView(rootView: MainView(app: app, fit: fit, actions: actions))
 		host.translatesAutoresizingMaskIntoConstraints = false
 		fx.addSubview(host)
 		NSLayoutConstraint.activate([

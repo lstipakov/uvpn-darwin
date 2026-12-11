@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // The app's state: the model, polled from the service about once a second
-// off the main thread; what the user does with it; sign-in.
+// off the main thread; what the user does with it; sign-in; the log.
 //
 // Copyright (C) 2026 Clavenza Srl
 // Author: Lev Stipakov <lev@lestisoftware.fi>
@@ -28,8 +28,11 @@ final class AppController {
 
 	@ObservationIgnored let mock: MockService?
 	@ObservationIgnored private let client: ServiceClient
+	@ObservationIgnored private let logClient: ServiceClient
 	@ObservationIgnored private var authSeen = ""
 	@ObservationIgnored private var polling: Task<Void, Never>?
+	@ObservationIgnored private var logging: Task<Void, Never>?
+	@ObservationIgnored let log = LogStore()
 	/// Called after every status
 	@ObservationIgnored var onChange: [() -> Void] = []
 
@@ -38,6 +41,7 @@ final class AppController {
 		let mock = MockService()
 		self.mock = mock
 		client = ServiceClient(mock)
+		logClient = ServiceClient(mock)
 	}
 
 	func start() {
@@ -46,6 +50,9 @@ final class AppController {
 				await self?.poll()
 				try? await Task.sleep(for: .seconds(1))
 			}
+		}
+		logging = Task { [weak self] in
+			await self?.followLog()
 		}
 	}
 
@@ -173,6 +180,31 @@ final class AppController {
 		disconnect()
 	}
 
+	// MARK: the log
+
+	/// Asks for new lines, which the service holds until there is one
+	private func followLog() async {
+		var next = 0, epoch = ""
+		while !Task.isCancelled {
+			let r = await logClient.call(Msg.request("log", ["since": "\(next)", "wait": "5000"]))
+			guard r.ok else {
+				try? await Task.sleep(for: .seconds(2))
+				continue
+			}
+			let e = r.get("epoch")
+			if e != epoch && !epoch.isEmpty {
+				// a new connection: the log starts over
+				log.clear()
+				epoch = e
+				next = 0
+				continue
+			}
+			epoch = e
+			if let n = Int(r.get("next")) { next = n }
+			if !r.body.isEmpty { log.append(clean(r.body, max: 1 << 20, lines: true)) }
+		}
+	}
+
 	// MARK: the mock
 
 	var mockRunning = true
@@ -182,5 +214,29 @@ final class AppController {
 			await mock?.setRunning(on)
 			await poll()
 		}
+	}
+}
+
+/// The log's text, for its window; at most about a megabyte
+final class LogStore {
+	private(set) var text = ""
+	var onAppend: ((String) -> Void)?
+	var onClear: (() -> Void)?
+	static let maxChars = 1 << 20
+
+	func append(_ s: String) {
+		text += s
+		if text.count > LogStore.maxChars {
+			text = String(text.suffix(LogStore.maxChars / 2))
+			onClear?()
+			onAppend?(text)
+			return
+		}
+		onAppend?(s)
+	}
+
+	func clear() {
+		text = ""
+		onClear?()
 	}
 }

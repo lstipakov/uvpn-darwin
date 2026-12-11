@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // uvpn for the Mac: a menu-bar app.  The icon opens its one window; closing
-// it (or Esc) hides it again.
+// it (or Esc) hides it again.  The log has a window of its own.
 //
 // Copyright (C) 2026 Clavenza Srl
 // Author: Lev Stipakov <lev@lestisoftware.fi>
@@ -22,11 +22,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 	let app = AppController()
 	private var statusItem: NSStatusItem!
 	private var main: MainWindowController!
+	private var logWindow: LogWindowController?
 	private var iconState = -1
 
 	func applicationDidFinishLaunching(_ note: Notification) {
 		NSApp.appearance = NSAppearance(named: .darkAqua)
-		main = MainWindowController(app: app)
+		main = MainWindowController(app: app, actions: .init(
+			showLog: { [weak self] in self?.showLog() }))
 
 		statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 		if let b = statusItem.button {
@@ -75,6 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 				m.addItem(withTitle: "Disconnect \(model.active)", action: #selector(menuPrimary), keyEquivalent: "").target = self
 			}
 		}
+		m.addItem(.separator())
+		m.addItem(withTitle: "Show Log", action: #selector(showLogItem), keyEquivalent: "").target = self
 		if app.mock != nil {
 			m.addItem(.separator())
 			let svc = m.addItem(withTitle: "Mock Service Running", action: #selector(toggleMock), keyEquivalent: "")
@@ -87,7 +91,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 	}
 
 	@objc private func menuPrimary() { app.primary() }
+	@objc private func showLogItem() { showLog() }
 	@objc private func toggleMock() { app.setMockRunning(!app.mockRunning) }
+
+	func showLog() {
+		if logWindow == nil { logWindow = LogWindowController(store: app.log) }
+		logWindow?.show()
+	}
 
 	/// The menu-bar icon: the logo, in the state's colours
 	private func updateIcon() {

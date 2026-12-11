@@ -12,6 +12,7 @@ import UVPNCore
 struct MainView: View {
 	let app: AppController
 	let fit: WindowFit
+	let actions: MainActions
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var topHeight: CGFloat = 0
 	@State private var listHeight: CGFloat = 0
@@ -144,13 +145,16 @@ struct MainView: View {
 	}
 
 	var footer: some View {
-		HStack {
-			Spacer()
-			Text(version)
-				.font(Theme.label)
-				.foregroundStyle(Theme.textDim.opacity(0.45))
-				.padding(.trailing, Theme.margin)
-				.accessibilityLabel("Version " + version)
+		ZStack {
+			HStack {
+				Spacer()
+				Text(version)
+					.font(Theme.label)
+					.foregroundStyle(Theme.textDim.opacity(0.45))
+					.padding(.trailing, Theme.margin)
+					.accessibilityLabel("Version " + version)
+			}
+			QuietButton(title: "Show log", action: actions.showLog)
 		}
 		.frame(height: 38)
 		.padding(.top, 12)
