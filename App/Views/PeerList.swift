@@ -114,14 +114,23 @@ struct PeerRow: View {
 					.lineLimit(1)
 					.padding(.leading, 4)
 				Spacer(minLength: 4)
-				if peer.isUp {
-					RateText(arrow: "↓", value: peer.rate.rx, known: peer.rated)
+				if peer.isUp && !peer.rated {
+					// up, its rate not known yet: no arrows without numbers
+					Text("measuring…")
+						.foregroundStyle(Theme.textDim.opacity(0.7))
+						.frame(width: 148, alignment: .trailing)
+						.padding(.trailing, 14)
+						.transition(.opacity)
+				} else if peer.isUp {
+					RateText(arrow: "↓", value: peer.rate.rx, known: true)
 						.foregroundStyle(Theme.download)
 						.frame(width: 74, alignment: .trailing)
-					RateText(arrow: "↑", value: peer.rate.tx, known: peer.rated)
+						.transition(.opacity)
+					RateText(arrow: "↑", value: peer.rate.tx, known: true)
 						.foregroundStyle(Theme.upload)
 						.frame(width: 74, alignment: .trailing)
 						.padding(.trailing, 14)
+						.transition(.opacity)
 				} else {
 					Text(Format.state(peer))
 						.foregroundStyle(peer.state == "connecting" ? Theme.warn : Theme.textDim.opacity(0.9))
@@ -141,6 +150,7 @@ struct PeerRow: View {
 			}
 		}
 		.animation(.smooth(duration: 0.3), value: peer.state)
+		.animation(.smooth(duration: 0.3), value: peer.rated)
 		.background(.white.opacity(open ? 0.035 : hover ? 0.025 : 0))
 		.overlay(alignment: .leading) {
 			if peer.redirect {
