@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: MPL-2.0
+# Tests the core, builds uvpn.app, and packs it as .dmg and .pkg (unsigned
+# for now: signing and notarizing need the Developer ID secrets).
+#
+# Copyright (C) 2026 Clavenza Srl
+# Author: Lev Stipakov <lev@lestisoftware.fi>
+
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15-intel # has Xcode 26; arm64 runners queue for long (GitHub capacity)
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode 26
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          test -n "$x" || { echo "no Xcode 26 on this runner"; ls -d /Applications/Xcode*; exit 1; }
+          sudo xcode-select -s "$x"
+          xcodebuild -version
+
+      - name: Tools
+        run: brew install xcodegen
+
+      - name: Test the core
+        working-directory: Packages/UVPNCore
+        run: swift test
+
+      - name: Build and package
+        run: scripts/package.sh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uvpn-macos
+          path: dist/*
+          if-no-files-found: error
