@@ -23,6 +23,7 @@ final class WindowFit {
 
 struct MainActions {
 	var showLog: () -> Void
+	var showMap: () -> Void
 }
 
 final class MainWindowController: NSWindowController, NSWindowDelegate {

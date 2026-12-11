@@ -33,7 +33,7 @@ final class AppController {
 	@ObservationIgnored private var polling: Task<Void, Never>?
 	@ObservationIgnored private var logging: Task<Void, Never>?
 	@ObservationIgnored let log = LogStore()
-	/// Called after every status
+	/// Called after every status: the map follows the model
 	@ObservationIgnored var onChange: [() -> Void] = []
 
 	init() {

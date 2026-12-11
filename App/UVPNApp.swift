@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // uvpn for the Mac: a menu-bar app.  The icon opens its one window; closing
-// it (or Esc) hides it again.  The log has a window of its own.
+// it (or Esc) hides it again.  The log and the map have windows of their own.
 //
 // Copyright (C) 2026 Clavenza Srl
 // Author: Lev Stipakov <lev@lestisoftware.fi>
@@ -23,12 +23,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 	private var statusItem: NSStatusItem!
 	private var main: MainWindowController!
 	private var logWindow: LogWindowController?
+	private var mapWindow: MapWindowController?
 	private var iconState = -1
 
 	func applicationDidFinishLaunching(_ note: Notification) {
 		NSApp.appearance = NSAppearance(named: .darkAqua)
 		main = MainWindowController(app: app, actions: .init(
-			showLog: { [weak self] in self?.showLog() }))
+			showLog: { [weak self] in self?.showLog() },
+			showMap: { [weak self] in self?.showMap() }))
 
 		statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 		if let b = statusItem.button {
@@ -79,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		}
 		m.addItem(.separator())
 		m.addItem(withTitle: "Show Log", action: #selector(showLogItem), keyEquivalent: "").target = self
+		m.addItem(withTitle: "Show Map", action: #selector(showMapItem), keyEquivalent: "").target = self
 		if app.mock != nil {
 			m.addItem(.separator())
 			let svc = m.addItem(withTitle: "Mock Service Running", action: #selector(toggleMock), keyEquivalent: "")
@@ -92,11 +95,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 	@objc private func menuPrimary() { app.primary() }
 	@objc private func showLogItem() { showLog() }
+	@objc private func showMapItem() { showMap() }
 	@objc private func toggleMock() { app.setMockRunning(!app.mockRunning) }
 
 	func showLog() {
 		if logWindow == nil { logWindow = LogWindowController(store: app.log) }
 		logWindow?.show()
+	}
+
+	func showMap() {
+		if mapWindow == nil { mapWindow = MapWindowController(app: app) }
+		mapWindow?.show()
 	}
 
 	/// The menu-bar icon: the logo, in the state's colours

@@ -147,6 +147,8 @@ struct MainView: View {
 	var footer: some View {
 		ZStack {
 			HStack {
+				QuietButton(title: "Show map", action: actions.showMap)
+					.padding(.leading, Theme.margin - 10)
 				Spacer()
 				Text(version)
 					.font(Theme.label)
