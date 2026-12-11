@@ -30,6 +30,24 @@ extension AppDelegate {
 			}
 			func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
 			let main = mainWindow
+			if ProcessInfo.processInfo.environment["UVPN_SNAPSHOTS_CONNECTING"] != nil {
+				// each profile while it connects, every half second
+				await wait(2)
+				for p in (ProcessInfo.processInfo.environment["UVPN_SNAPSHOTS_PROFILES"] ?? "office,home,sso,totp,unreachable,mesh-lab").split(separator: ",").map(String.init) {
+					app.connect(p)
+					for i in 0..<6 {
+						await wait(0.5)
+						if let w = main, let v = w.contentView {
+							NSLog("uvpn shot %@-%d: window %.0f, content %.0f", p, i, w.frame.height, v.bounds.height)
+						}
+						shot("c-\(p)-\(i)", main)
+					}
+					app.disconnect()
+					await wait(1.5)
+				}
+				NSApp.terminate(nil)
+				return
+			}
 			await wait(2)
 			shot("1-idle", main)
 			app.connect("office")

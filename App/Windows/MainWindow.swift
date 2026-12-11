@@ -94,8 +94,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 			_ = fit.peers
 		} onChange: { [weak self] in
 			Task { @MainActor in
-				self?.apply()
+				// watch again first: resizing makes SwiftUI measure again,
+				// and what it then says must not be missed
 				self?.observeFit()
+				self?.apply()
 			}
 		}
 	}

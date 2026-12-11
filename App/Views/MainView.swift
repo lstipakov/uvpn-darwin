@@ -6,6 +6,7 @@
 // Copyright (C) 2026 Clavenza Srl
 // Author: Lev Stipakov <lev@lestisoftware.fi>
 
+import AppKit
 import SwiftUI
 import UVPNCore
 
@@ -63,7 +64,8 @@ struct MainView: View {
 			footer
 		}
 		.frame(width: Theme.width)
-		.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
+		// the title bar's: it reads 0 for a moment while the window resizes
+		.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = max(safeTop, $0) }
 		.background(LinearGradient(colors: [Color(hex: 0x0c1017, opacity: 0.80), Color(hex: 0x07090d, opacity: 0.90)], startPoint: .top, endPoint: .bottom))
 		.overlay { if let c = app.challenge { SignInView(app: app, challenge: c) } }
 		.alert("uvpn", isPresented: Binding(get: { app.alert != nil }, set: { if !$0 { app.alert = nil } })) {
@@ -85,6 +87,9 @@ struct MainView: View {
 		fit.peers = m.peers.count
 		// the title bar, the top, the list, the gap under it and the footer
 		fit.want = safeTop + topHeight + listHeight + 6 + 12 + 38
+		#if DEBUG
+		NSLog("uvpn report: safe %.0f top %.0f list %.0f peers %d", safeTop, topHeight, listHeight, m.peers.count)
+		#endif
 	}
 
 	private func announce(_ s: String) {
