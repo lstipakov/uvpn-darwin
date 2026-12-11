@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MPL-2.0
+# Files git leaves out: builds, Xcode state, packages
+#
+# Copyright (C) 2026 Clavenza Srl
+# Author: Lev Stipakov <lev@lestisoftware.fi>
+
+.build/
+.swiftpm/
+*.xcodeproj/
+build/
+DerivedData/
+.DS_Store
+xcuserdata/
+dist/
