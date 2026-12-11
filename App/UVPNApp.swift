@@ -43,7 +43,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		app.onChange.append { [weak self] in self?.updateIcon() }
 		app.start()
 		showMain()
+		#if DEBUG
+		if let dir = ProcessInfo.processInfo.environment["UVPN_SNAPSHOTS"] { runSnapshots(to: dir) }
+		#endif
 	}
+
+	var mainWindow: NSWindow? { main.window }
+	var mapWindowForSnapshots: NSWindow? { mapWindow?.window }
 
 	func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
 		showMain()
