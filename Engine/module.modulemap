@@ -1,0 +1,8 @@
+// The engine for Swift: import UvpnEngine
+module UvpnEngine {
+    header "uvpn.h"
+    header "libdco.h"
+    link "UvpnEngine"
+    link "OpenSSL"
+    export *
+}
