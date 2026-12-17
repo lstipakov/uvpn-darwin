@@ -32,17 +32,22 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: openssl
+          path: build/openssl
           key: openssl-${{ hashFiles('Engine/build-openssl.sh', 'Engine/versions.sh') }}
+      # where Package.swift and scripts/mac-bootstrap.sh take them from
       - name: OpenSSL
-        run: Engine/build-openssl.sh openssl
+        run: Engine/build-openssl.sh build/openssl
       - name: Engine
-        run: Engine/build-engine.sh openssl out
+        run: Engine/build-engine.sh build/openssl build/engine
       - name: Check
-        run: Engine/check-engine.sh out
+        run: Engine/check-engine.sh build/engine
+      # the tunnel test needs uvpn's embed-host, which this job does not
+      # build: it runs where scripts/mac-bootstrap.sh does
+      - name: UvpnKit
+        run: swift test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: xcframeworks
           path: |
-            out/UvpnEngine.xcframework
-            out/OpenSSL.xcframework
+            build/engine/UvpnEngine.xcframework
+            build/engine/OpenSSL.xcframework

@@ -1,0 +1,75 @@
+# UvpnKit
+
+The Swift package the iOS and macOS clients share: the apps and their
+packet tunnel extensions take everything but their screens from it.
+iOS 18 and macOS 15 and later.
+
+    swift test                 # after scripts/mac-bootstrap.sh engine
+    scripts/mac-bootstrap.sh kit
+
+## Targets
+
+- **UvpnNet**: plain Swift, no NetworkExtension, no C.
+  - `NetSet`: the network settings uvpn commits, parsed from the text
+    `uvpn_netset_format()` writes (uvpn's `docs/PRIVSEP.md`, "net-set").
+    One bad record refuses the set; an unknown key is skipped.
+  - `TunnelSettings`: what a set makes the packet tunnel. A family
+    carries traffic only with an address of its own. A redirect is the
+    family's default route, and a bypassed peer an excluded host route.
+    The first DNS record wins, for its domains or for all names; a set
+    without DNS sends no DNS over the tunnel. The empty set means no
+    tunnel.
+- **UvpnKit**: the engine, over `UvpnEngine.xcframework` (uvpn and
+  libdco) and `OpenSSL.xcframework`.
+  - `Engine`: runs `uvpn_main()` on a thread of its own, one per
+    process. `start(config:)`, `stop()`, `reload()`, `respond(_:)` for a
+    sign-in challenge, and `checkConfig(at:)`. What uvpn reports goes to
+    the closures of `Engine.Events`:
+    - `apply(NetSet) -> Bool`: the tunnel's settings, on uvpn's thread,
+      which waits for the answer;
+    - `peers([Peer])`, `authPending(AuthRequest)`, `log(String)`,
+      `exited(Int32)`.
+  - `PacketFlow`: the tunnel's packets. `TunnelPacketFlow` wraps
+    `NEPacketTunnelProvider.packetFlow`. Packets read from it go to
+    libdco's packet interface; when its queue is full the rest waits
+    until there is room. The packets of one event pass are written back
+    in one call.
+  - `TunnelSettings.networkSettings`: the settings as
+    `NEPacketTunnelNetworkSettings`.
+
+## A packet tunnel, in outline
+
+```swift
+final class Tunnel: NEPacketTunnelProvider {
+    var engine: Engine?
+
+    override func startTunnel(options: [String: NSObject]?) async throws {
+        let engine = Engine(flow: TunnelPacketFlow(packetFlow), events: .init(
+            apply: { [unowned self] set in
+                // uvpn's thread waits for the answer
+                let done = DispatchSemaphore(value: 0)
+                var ok = false
+                setTunnelNetworkSettings(TunnelSettings(set)?.networkSettings) { error in
+                    ok = error == nil
+                    done.signal()
+                }
+                done.wait()
+                return ok
+            }))
+        try engine.start(config: profilePath)
+        self.engine = engine
+    }
+
+    override func stopTunnel(with reason: NEProviderStopReason) async {
+        await engine?.stop()
+    }
+}
+```
+
+## Tests
+
+`swift test` runs everything but the tunnel test anywhere the
+xcframeworks are built. The tunnel test also needs uvpn's `embed-host`:
+`UVPN_EMBED_HOST` names it, as `scripts/mac-bootstrap.sh kit` does after
+the `native` step. The Swift engine then meshes with it over 127.0.0.1
+and pings it through the tunnel with ICMP packets of its own.

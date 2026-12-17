@@ -10,8 +10,9 @@
 #    the Command Line Tools are enough
 # 3. checks Xcode, with the iOS platform, then builds the engine's
 #    xcframeworks and checks them, on a simulator too
+# 4. runs UvpnKit's tests, with a tunnel to step 2's embed-host
 #
-# Each step can run alone:  scripts/mac-bootstrap.sh [tools|native|engine]
+# Each step can run alone:  scripts/mac-bootstrap.sh [tools|native|engine|kit]
 # Output goes to build/ in the checkout.  Nothing needs root, and no
 # Apple developer account is needed for any of it.
 #
@@ -83,10 +84,23 @@ engine() {
     say "ok: $build/engine/UvpnEngine.xcframework, $build/engine/OpenSSL.xcframework"
 }
 
+kit() {
+    say "UvpnKit"
+    [ -d "$build/engine/UvpnEngine.xcframework" ] ||
+        die "no engine: scripts/mac-bootstrap.sh engine"
+    # the tunnel test, against the embed-host of the native step
+    if [ -x "$build/uvpn/embed-host" ]; then
+        UVPN_EMBED_HOST="$build/uvpn/embed-host"
+        export UVPN_EMBED_HOST
+    fi
+    (cd "$root" && swift test)
+}
+
 case $step in
 tools) tools ;;
 native) tools; native ;;
 engine) tools; xcode; engine ;;
-all) tools; native; xcode; engine ;;
-*) die "usage: $0 [tools|native|engine]" ;;
+kit) tools; xcode; kit ;;
+all) tools; native; xcode; engine; kit ;;
+*) die "usage: $0 [tools|native|engine|kit]" ;;
 esac
