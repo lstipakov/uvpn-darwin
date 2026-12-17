@@ -1,0 +1,57 @@
+# Building and testing on a Mac
+
+What runs on any Mac with Xcode, before an Apple developer account
+exists, and what waits for the account.
+
+## Once
+
+1. Xcode 16 or later, from the App Store; then
+
+       sudo xcode-select -s /Applications/Xcode.app
+       sudo xcodebuild -runFirstLaunch
+       xcodebuild -downloadPlatform iOS     # the iOS SDK and a simulator
+
+2. Homebrew (https://brew.sh).  `scripts/mac-bootstrap.sh` installs
+   meson, ninja, pkgconf and openssl@3 from it when they are missing.
+
+3. The checkout, with its submodules:
+
+       git clone --recurse-submodules https://github.com/microvpn/uvpn-darwin.git
+
+## Build and test
+
+    scripts/mac-bootstrap.sh            # all of the below
+    scripts/mac-bootstrap.sh native     # libdco and uvpn for this Mac, unit tests
+    scripts/mac-bootstrap.sh engine     # the xcframeworks, checked
+
+`engine` leaves `build/engine/UvpnEngine.xcframework` and
+`build/engine/OpenSSL.xcframework`, links a test program to them for
+every platform and runs it on the Mac and on a simulator (the booted
+one, else one it boots and shuts down).  OpenSSL is built once, into
+`build/openssl`; delete that directory to rebuild it.
+
+The engine runs on iOS 18 and macOS 15 and later (`Engine/versions.sh`):
+an app that links it targets those or later.
+
+Only `uvpn_*` and `ldco_*` are global in `UvpnEngine`; OpenSSL's
+symbols are all global in `OpenSSL.xcframework`.  An app links that one
+copy of OpenSSL and no other: a second one, from an SDK, would clash at
+link time or have one copy serve both.
+
+The same steps run in CI (`.github/workflows/engine.yml`), on an Intel
+runner; on Apple silicon the arm64 slices are the ones that run.
+
+Everything above also runs over SSH, except `xcodebuild -runFirstLaunch`
+and the first Xcode licence prompt.
+
+## Waiting for the developer account
+
+- The Network Extension packet tunnel: its entitlement comes from a
+  provisioning profile, which a free Apple ID cannot get, so the
+  provider runs on neither a device nor the Mac before the account.
+- Signing, the app group shared by the app and its extension, and the
+  bundle ids.
+- TestFlight, and the macOS distribution (still to be decided).
+
+What doesn't wait for the account: UvpnKit, the Swift layer over the
+engine, and its tests on the simulator and the Mac. Xcode brings Swift.

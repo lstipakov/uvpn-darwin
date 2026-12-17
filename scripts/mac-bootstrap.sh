@@ -1,0 +1,74 @@
+#!/bin/sh
+# SPDX-License-Identifier: MPL-2.0
+#
+# scripts/mac-bootstrap.sh — set a Mac up and build and test everything
+#
+# 1. checks Xcode (with the iOS platform and a simulator) and installs
+#    what is missing from Homebrew: meson, ninja, pkgconf, openssl@3
+# 2. builds libdco and uvpn for this Mac and runs their unit tests
+# 3. builds the engine's xcframeworks and checks them, on a booted
+#    simulator too
+#
+# Each step can run alone:  scripts/mac-bootstrap.sh [tools|native|engine]
+# Output goes to build/ in the checkout.  Nothing needs root, and no
+# Apple developer account is needed for any of it.
+#
+# Copyright (C) 2026 Clavenza Srl
+# Author: Antonio Quartulli <antonio@clavenza.it>
+
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+build="$root/build"
+step=${1:-all}
+
+say() { printf '\n== %s\n' "$*"; }
+die() { printf 'mac-bootstrap: %s\n' "$*" >&2; exit 1; }
+
+tools() {
+    say "tools"
+    [ "$(uname -s)" = Darwin ] || die "not a Mac"
+    xcodebuild -version >/dev/null 2>&1 ||
+        die "no Xcode: install it from the App Store, then: sudo xcode-select -s /Applications/Xcode.app && sudo xcodebuild -runFirstLaunch"
+    xcodebuild -version | head -1
+    xcrun --sdk iphoneos --show-sdk-version >/dev/null 2>&1 ||
+        die "no iOS SDK: xcodebuild -downloadPlatform iOS"
+    echo "iOS SDK $(xcrun --sdk iphoneos --show-sdk-version), macOS SDK $(xcrun --sdk macosx --show-sdk-version)"
+    command -v brew >/dev/null ||
+        die "no Homebrew: see https://brew.sh"
+    for f in meson ninja pkgconf openssl@3; do
+        brew list --formula "$f" >/dev/null 2>&1 || brew install "$f"
+    done
+    [ -f "$root/external/uvpn/include/uvpn.h" ] ||
+        git -C "$root" submodule update --init
+}
+
+native() {
+    say "libdco and uvpn for this Mac, unit tests"
+    PKG_CONFIG_PATH="$(brew --prefix openssl@3)/lib/pkgconfig"
+    export PKG_CONFIG_PATH
+    rm -rf "$build/libdco" "$build/uvpn"
+    meson setup "$build/libdco" "$root/external/libdco" --werror
+    meson compile -C "$build/libdco"
+    meson test -C "$build/libdco" --print-errorlogs
+    PKG_CONFIG_PATH="$build/libdco/meson-uninstalled:$PKG_CONFIG_PATH" \
+        meson setup "$build/uvpn" "$root/external/uvpn" --werror
+    meson compile -C "$build/uvpn"
+    meson test -C "$build/uvpn" --suite unit --print-errorlogs
+}
+
+engine() {
+    say "the engine's xcframeworks"
+    "$root/Engine/build-openssl.sh" "$build/openssl"
+    "$root/Engine/build-engine.sh" "$build/openssl" "$build/engine"
+    "$root/Engine/check-engine.sh" "$build/engine"
+    say "ok: $build/engine/UvpnEngine.xcframework, $build/engine/OpenSSL.xcframework"
+}
+
+case $step in
+tools) tools ;;
+native) tools; native ;;
+engine) tools; engine ;;
+all) tools; native; engine ;;
+*) die "usage: $0 [tools|native|engine]" ;;
+esac
