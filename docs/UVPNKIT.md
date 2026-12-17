@@ -42,6 +42,9 @@ iOS 18 and macOS 15 and later.
     in one call.
   - `TunnelSettings.networkSettings`: the settings as
     `NEPacketTunnelNetworkSettings`.
+  - `StatusHost`: the tunnel's side of protocol v1. It keeps the
+    session's status from `Engine.Events` and answers the app's
+    requests, arriving through `handleAppMessage`.
 
 ## The app and its tunnel
 
@@ -57,10 +60,15 @@ runs, takes its state from `NEVPNStatus`.
 ```swift
 final class Tunnel: NEPacketTunnelProvider {
     var engine: Engine?
+    var host: StatusHost?
 
     override func startTunnel(options: [String: NSObject]?) async throws {
+        let host = StatusHost(profile: profileName, profiles: { listProfiles() },
+                              respond: { [unowned self] in engine?.respond($0) },
+                              disconnect: { [unowned self] in cancelTunnelWithError(nil) })
         let engine = Engine(flow: TunnelPacketFlow(packetFlow), events: .init(
             apply: { [unowned self] set in
+                host.applied(set)
                 // uvpn's thread waits for the answer
                 let done = DispatchSemaphore(value: 0)
                 var ok = false
@@ -70,9 +78,15 @@ final class Tunnel: NEPacketTunnelProvider {
                 }
                 done.wait()
                 return ok
-            }))
+            },
+            peers: host.peers, authPending: host.authPending, log: host.log,
+            exited: { _ in host.exited() }))
         try engine.start(config: profilePath)
-        self.engine = engine
+        (self.engine, self.host) = (engine, host)
+    }
+
+    override func handleAppMessage(_ data: Data) async -> Data? {
+        await host?.handle(data)
     }
 
     override func stopTunnel(with reason: NEProviderStopReason) async {
@@ -87,4 +101,5 @@ final class Tunnel: NEPacketTunnelProvider {
 xcframeworks are built. The tunnel test also needs uvpn's `embed-host`:
 `UVPN_EMBED_HOST` names it, as `scripts/mac-bootstrap.sh kit` does after
 the `native` step. The Swift engine then meshes with it over 127.0.0.1
-and pings it through the tunnel with ICMP packets of its own.
+and pings it through the tunnel with ICMP packets of its own, and checks
+the status an app would read about the peer.

@@ -71,7 +71,10 @@ import UvpnNet
         let us: [UInt8] = [10, 98, 0, 1], them: [UInt8] = [10, 98, 0, 2]
         let rec = Recorder()
         let flow = TestFlow(address: us)
-        let engine = Engine(flow: flow, events: rec.events)
+        let rig = HostRig()
+        var events = rec.events
+        events.peers = { rig.host.peers($0) }
+        let engine = Engine(flow: flow, events: events)
         try engine.start(config: a)
 
         let routed = await eventually(20) {
@@ -84,6 +87,20 @@ import UvpnNet
         #expect(await eventually(10) { replies().count >= 3 },
                 "\(replies().count) of 3 replies; far end: \((try? String(contentsOf: farLog, encoding: .utf8)) ?? "")")
         #expect(Set(replies().map(\.seq)) == [1, 2, 3])
+
+        // the app's view, from the engine's peer reports
+        var st = try await rig.client.status()
+        for _ in 0..<50 where st.peers.first?.rx ?? 0 == 0 {
+            try await Task.sleep(for: .milliseconds(100))
+            st = try await rig.client.status()
+        }
+        #expect(st.state == .connected)
+        let peer = try #require(st.peers.first)
+        #expect(peer.name == "node-B" && peer.kind == "mesh" && peer.state == "up")
+        #expect(peer.remote == "127.0.0.1:11962" && peer.proto == "udp")
+        #expect(peer.addr == "127.0.0.1", "\(peer)")
+        #expect(peer.vpn4 == "10.98.0.2")
+        #expect(peer.rx > 0 && peer.tx > 0)
 
         #expect(await engine.stop() == 0)
         #expect(rec.applied.last?.isEmpty == true)

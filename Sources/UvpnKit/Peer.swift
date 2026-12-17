@@ -5,6 +5,7 @@
 // Copyright (C) 2026 Clavenza Srl
 // Author: Antonio Quartulli <antonio@clavenza.it>
 
+import Darwin
 import UvpnEngine
 
 /// One peer of the running profile: a server pulled from, or a mesh peer.
@@ -15,34 +16,39 @@ public struct Peer: Hashable, Sendable {
         case waiting
     }
 
-    public var name: String
+    public var name = ""
     /// The transport address in use, "host:port"; "" without one.
-    public var remote: String
+    public var remote = ""
     /// "udp" or "tcp".
-    public var proto: String
-    public var state: State
-    public var isServer: Bool
-    public var redirect4: Bool
-    public var redirect6: Bool
-    public var uptime: UInt32
+    public var proto = ""
+    public var state = State.down
+    public var isServer = true
+    public var redirect4 = false
+    public var redirect6 = false
+    public var uptime: UInt32 = 0
     /// Down: seconds to the next attempt, 0 if none.
-    public var retryIn: UInt32
-    public var rxBytes: UInt64
-    public var txBytes: UInt64
-    public var rxPackets: UInt64
-    public var txPackets: UInt64
+    public var retryIn: UInt32 = 0
+    public var rxBytes: UInt64 = 0
+    public var txBytes: UInt64 = 0
+    public var rxPackets: UInt64 = 0
+    public var txPackets: UInt64 = 0
+    /// The address its session's remote resolved to, while it has one.
+    public var transport: String?
     /// Up: its VPN addresses.
     public var vpn4: String?
     public var vpn6: String?
     /// Up: a server's pushed addresses or a mesh peer's VPN addresses,
     /// "addr/prefix"; what a server pushed: DNS servers and the domains
     /// they are for; its routes or the networks behind it.
-    public var addresses: [String]
-    public var dnsServers: [String]
-    public var dnsDomains: [String]
-    public var routes: [String]
+    public var addresses: [String] = []
+    public var dnsServers: [String] = []
+    public var dnsDomains: [String] = []
+    public var routes: [String] = []
+}
 
+extension Peer {
     init(_ p: uvpn_peer) {
+        self.init()
         func str(_ s: UnsafePointer<CChar>?) -> String? { s.map { String(cString: $0) } }
         func list(_ s: UnsafePointer<CChar>?) -> [String] {
             str(s).map { $0.split(separator: ",").map(String.init) } ?? []
@@ -65,6 +71,7 @@ public struct Peer: Hashable, Sendable {
         txBytes = p.tx_bytes
         rxPackets = p.rx_pkts
         txPackets = p.tx_pkts
+        transport = p.transport.flatMap(numericHost)
         vpn4 = str(p.vpn4)
         vpn6 = str(p.vpn6)
         addresses = list(p.addr)
@@ -72,6 +79,22 @@ public struct Peer: Hashable, Sendable {
         dnsDomains = list(p.domains)
         routes = list(p.routes)
     }
+}
+
+private func numericHost(_ sa: UnsafePointer<sockaddr>) -> String? {
+    // a dual-stack socket's IPv4 peer: shown as IPv4
+    if sa.pointee.sa_family == sa_family_t(AF_INET6) {
+        let b = sa.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) {
+            withUnsafeBytes(of: $0.pointee.sin6_addr) { Array($0) }
+        }
+        if b[0..<10].allSatisfy({ $0 == 0 }) && b[10] == 0xff && b[11] == 0xff {
+            return b[12...].map(String.init).joined(separator: ".")
+        }
+    }
+    var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+    guard getnameinfo(sa, socklen_t(sa.pointee.sa_len), &host, socklen_t(host.count),
+                      nil, 0, NI_NUMERICHOST) == 0 else { return nil }
+    return host.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
 }
 
 /// A server's request that the user sign in off-band, as uvpn passes it.
