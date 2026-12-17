@@ -28,6 +28,10 @@ step=${1:-all}
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'mac-bootstrap: %s\n' "$*" >&2; exit 1; }
 
+# an idle Mac sleeps, freezing builds and tests run over ssh: stay awake
+# while this script runs
+command -v caffeinate >/dev/null && caffeinate -i -w $$ &
+
 tools() {
     say "tools"
     [ "$(uname -s)" = Darwin ] || die "not a Mac"
