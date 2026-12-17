@@ -1,0 +1,4 @@
+# build output: the Engine scripts' and SwiftPM's
+/build/
+/.build/
+/.swiftpm/
