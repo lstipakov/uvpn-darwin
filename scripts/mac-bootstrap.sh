@@ -5,8 +5,9 @@
 #
 # 1. installs what is missing from Homebrew: meson, ninja, pkgconf,
 #    openssl@3
-# 2. builds libdco and uvpn for this Mac and runs their unit tests: the
-#    Command Line Tools are enough
+# 2. builds libdco and uvpn for this Mac, runs their unit tests and two
+#    embedded engines in a mesh over 127.0.0.1 (scripts/mesh-test.sh):
+#    the Command Line Tools are enough
 # 3. checks Xcode, with the iOS platform, then builds the engine's
 #    xcframeworks and checks them, on a simulator too
 #
@@ -69,6 +70,9 @@ native() {
         meson setup "$build/uvpn" "$root/external/uvpn" --werror
     meson compile -C "$build/uvpn"
     meson test -C "$build/uvpn" --suite unit --print-errorlogs
+    say "two embedded engines in a mesh over 127.0.0.1"
+    "$root/scripts/mesh-test.sh" "$build/uvpn/embed-host" \
+        "$(brew --prefix openssl@3)/bin/openssl" "$build/mesh"
 }
 
 engine() {

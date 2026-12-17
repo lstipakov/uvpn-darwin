@@ -23,8 +23,14 @@ exists, and what waits for the account.
 ## Build and test
 
     scripts/mac-bootstrap.sh            # all of the below
-    scripts/mac-bootstrap.sh native     # libdco and uvpn for this Mac, unit tests
+    scripts/mac-bootstrap.sh native     # libdco and uvpn for this Mac, tests
     scripts/mac-bootstrap.sh engine     # the xcframeworks, checked
+
+`native` runs libdco's tests and uvpn's unit tests, then
+`scripts/mesh-test.sh`: two processes embed the engine as the
+NetworkExtension provider will, over libdco's packet interface, and
+mesh over 127.0.0.1; each pings the other through the tunnel, reloads,
+stops and starts again.  No tun, no root.
 
 `engine` leaves `build/engine/UvpnEngine.xcframework` and
 `build/engine/OpenSSL.xcframework`, links a test program to them for
