@@ -19,6 +19,12 @@ iOS 18 and macOS 15 and later.
     The first DNS record wins, for its domains or for all names; a set
     without DNS sends no DNS over the tunnel. The empty set means no
     tunnel.
+  - What an app shows (uvpn's `docs/STATUS.md`), carried by protocol
+    v1: `Message`, `Request`, `SessionStatus` with its `PeerStatus` and
+    `AuthPrompt`, and `Clean`, which cleans all text from outside before
+    it is shown. `TunnelClient` is the app's side; it sends over whatever
+    it is given, `sendProviderMessage` in an app. The tests run uvpn's
+    vectors (`test/vectors`, from the submodule).
 - **UvpnKit**: the engine, over `UvpnEngine.xcframework` (uvpn and
   libdco) and `OpenSSL.xcframework`.
   - `Engine`: runs `uvpn_main()` on a thread of its own, one per
@@ -36,6 +42,15 @@ iOS 18 and macOS 15 and later.
     in one call.
   - `TunnelSettings.networkSettings`: the settings as
     `NEPacketTunnelNetworkSettings`.
+
+## The app and its tunnel
+
+A packet tunnel runs only while it is connected, so the app asks it over
+protocol v1 only for what a running tunnel knows: `hello`, `status`,
+`disconnect`, `cr-response` and `log`. The rest of protocol v1 is the
+app's own work: it connects with `startVPNTunnel(options:)`, keeps the
+profiles as files in the app group's container, and, while no tunnel
+runs, takes its state from `NEVPNStatus`.
 
 ## A packet tunnel, in outline
 
