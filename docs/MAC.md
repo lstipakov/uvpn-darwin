@@ -5,7 +5,9 @@ exists, and what waits for the account.
 
 ## Once
 
-1. Xcode 16 or later, from the App Store; then
+1. The Command Line Tools (`xcode-select --install`) are enough for the
+   `native` step.  The `engine` step needs Xcode 16 or later, from the
+   App Store; then
 
        sudo xcode-select -s /Applications/Xcode.app
        sudo xcodebuild -runFirstLaunch

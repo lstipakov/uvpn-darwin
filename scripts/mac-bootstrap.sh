@@ -3,11 +3,12 @@
 #
 # scripts/mac-bootstrap.sh — set a Mac up and build and test everything
 #
-# 1. checks Xcode (with the iOS platform and a simulator) and installs
-#    what is missing from Homebrew: meson, ninja, pkgconf, openssl@3
-# 2. builds libdco and uvpn for this Mac and runs their unit tests
-# 3. builds the engine's xcframeworks and checks them, on a booted
-#    simulator too
+# 1. installs what is missing from Homebrew: meson, ninja, pkgconf,
+#    openssl@3
+# 2. builds libdco and uvpn for this Mac and runs their unit tests: the
+#    Command Line Tools are enough
+# 3. checks Xcode, with the iOS platform, then builds the engine's
+#    xcframeworks and checks them, on a simulator too
 #
 # Each step can run alone:  scripts/mac-bootstrap.sh [tools|native|engine]
 # Output goes to build/ in the checkout.  Nothing needs root, and no
@@ -28,12 +29,15 @@ die() { printf 'mac-bootstrap: %s\n' "$*" >&2; exit 1; }
 tools() {
     say "tools"
     [ "$(uname -s)" = Darwin ] || die "not a Mac"
-    xcodebuild -version >/dev/null 2>&1 ||
-        die "no Xcode: install it from the App Store, then: sudo xcode-select -s /Applications/Xcode.app && sudo xcodebuild -runFirstLaunch"
-    xcodebuild -version | head -1
-    xcrun --sdk iphoneos --show-sdk-version >/dev/null 2>&1 ||
-        die "no iOS SDK: xcodebuild -downloadPlatform iOS"
-    echo "iOS SDK $(xcrun --sdk iphoneos --show-sdk-version), macOS SDK $(xcrun --sdk macosx --show-sdk-version)"
+    xcrun --sdk macosx --show-sdk-version >/dev/null 2>&1 ||
+        die "no developer tools: xcode-select --install"
+    echo "macOS SDK $(xcrun --sdk macosx --show-sdk-version), $(xcode-select -p)"
+    # a shell over ssh has not read the profile that puts brew on PATH
+    if ! command -v brew >/dev/null; then
+        for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+            [ -x "$b" ] && eval "$("$b" shellenv)" && break
+        done
+    fi
     command -v brew >/dev/null ||
         die "no Homebrew: see https://brew.sh"
     for f in meson ninja pkgconf openssl@3; do
@@ -41,6 +45,16 @@ tools() {
     done
     [ -f "$root/external/uvpn/include/uvpn.h" ] ||
         git -C "$root" submodule update --init
+}
+
+xcode() {
+    say "Xcode"
+    xcodebuild -version >/dev/null 2>&1 ||
+        die "no Xcode: install it from the App Store, then: sudo xcode-select -s /Applications/Xcode.app && sudo xcodebuild -runFirstLaunch"
+    xcodebuild -version | head -1
+    xcrun --sdk iphoneos --show-sdk-version >/dev/null 2>&1 ||
+        die "no iOS SDK: xcodebuild -downloadPlatform iOS"
+    echo "iOS SDK $(xcrun --sdk iphoneos --show-sdk-version)"
 }
 
 native() {
@@ -68,7 +82,7 @@ engine() {
 case $step in
 tools) tools ;;
 native) tools; native ;;
-engine) tools; engine ;;
-all) tools; native; engine ;;
+engine) tools; xcode; engine ;;
+all) tools; native; xcode; engine ;;
 *) die "usage: $0 [tools|native|engine]" ;;
 esac
