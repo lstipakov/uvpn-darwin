@@ -49,6 +49,8 @@ import UvpnNet
         }
     }
 
+#if os(macOS)
+    // embed-host runs on the Mac, as a process of its own
     @Test(.enabled(if: ProcessInfo.processInfo.environment["UVPN_EMBED_HOST"] != nil,
                    "UVPN_EMBED_HOST names uvpn's embed-host"))
     func tunnelToEmbedHost() async throws {
@@ -105,6 +107,7 @@ import UvpnNet
         #expect(await engine.stop() == 0)
         #expect(rec.applied.last?.isEmpty == true)
     }
+#endif
 
     @Test func checkConfig() throws {
         let dir = try TestDir()
