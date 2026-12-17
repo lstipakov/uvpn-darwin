@@ -26,6 +26,7 @@ exists, and what waits for the account.
     scripts/mac-bootstrap.sh native     # libdco and uvpn for this Mac, tests
     scripts/mac-bootstrap.sh engine     # the xcframeworks, checked
     scripts/mac-bootstrap.sh kit        # UvpnKit's tests (docs/UVPNKIT.md)
+    scripts/mesh-sim.sh                 # a mesh of 4 iOS simulators and the Mac
 
 `native` runs libdco's tests and uvpn's unit tests, then
 `scripts/mesh-test.sh`: two processes embed the engine as the

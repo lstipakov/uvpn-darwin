@@ -103,3 +103,12 @@ xcframeworks are built. The tunnel test also needs uvpn's `embed-host`:
 the `native` step. The Swift engine then meshes with it over 127.0.0.1
 and pings it through the tunnel with ICMP packets of its own, and checks
 the status an app would read about the peer.
+
+`scripts/mesh-sim.sh [N]` runs a mesh of this Mac and N iOS simulators
+(4 by default), each node a process with its own engine: the mesh-node
+test, which the script alone enables. Every node is a peer of every
+other over 127.0.0.1 and pings each of them through the tunnel; the run
+passes when every pair answered both ways and every engine stopped
+cleanly. A simulator runs no packet tunnel extension, so the engine
+runs in the test's process: this covers uvpn, libdco and `Engine` on
+iOS, not NetworkExtension.
