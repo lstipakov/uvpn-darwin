@@ -2,23 +2,28 @@
 //
 // UvpnUI: the look, the Android app's
 //
-// Dark only.  The flavour's colours (GUI-CONTRACT.md section 5) are
-// uvpn's defaults for now.
+// Dark only.  The flavour's colours (GUI-CONTRACT.md section 5) replace
+// uvpn's, set once before the first screen.
 //
 // Copyright (C) 2026 Clavenza Srl
 // Author: Antonio Quartulli <antonio@clavenza.it>
 
 import SwiftUI
 
-enum Theme {
-    // the flavour's
-    static let background = Color(hex: 0x1C1C1C)
-    static let accent = Color(hex: 0x00FF9C)
-    static let text = Color.white
-    static let orbOn = accent
-    static let orbOff = Color(hex: 0x8A8F98)
-    /// On the accent: dark, as it contrasts more with uvpn's green.
-    static let onAccent = Color(hex: 0x0B1A13)
+public enum Theme {
+    /// The flavour's colours, #RRGGBB by key.
+    nonisolated(unsafe) public static var colours: [String: String] = [:]
+
+    static var background: Color { colour("background", 0x1C1C1C) }
+    static var accent: Color { colour("accent", 0x00FF9C) }
+    static var text: Color { colour("text", 0xFFFFFF) }
+    static var orbOn: Color { colour("orb-on", hex("accent") ?? 0x00FF9C) }
+    static var orbOff: Color { colour("orb-off", 0x8A8F98) }
+    /// On the accent: dark or white, whichever contrasts more.
+    static var onAccent: Color {
+        let a = luminance(hex("accent") ?? 0x00FF9C), dark: UInt32 = 0x0B1A13
+        return (a + 0.05) / (luminance(dark) + 0.05) >= 1.05 / (a + 0.05) ? Color(hex: dark) : .white
+    }
 
     static let download = Color(hex: 0x28D8FF)
     static let upload = Color(hex: 0xF0A35E)
@@ -38,6 +43,23 @@ enum Theme {
     static let small = Font.system(size: 12)
     static let labelFont = Font.system(size: 11, weight: .bold)
     static let mono = Font.system(size: 12, design: .monospaced)
+}
+
+extension Theme {
+    private static func hex(_ key: String) -> UInt32? {
+        colours[key].flatMap { UInt32($0.dropFirst(), radix: 16) }
+    }
+
+    private static func colour(_ key: String, _ fallback: UInt32) -> Color { Color(hex: hex(key) ?? fallback) }
+
+    /// WCAG's relative luminance.
+    private static func luminance(_ c: UInt32) -> Double {
+        func lin(_ v: UInt32) -> Double {
+            let s = Double(v & 0xFF) / 255
+            return s <= 0.03928 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * lin(c >> 16) + 0.7152 * lin(c >> 8) + 0.0722 * lin(c)
+    }
 }
 
 extension Color {
