@@ -59,6 +59,15 @@ log) shows a sample session instead, for screenshots:
 
     xcrun simctl launch booted io.uvpn.ios -demo mesh
 
+`FLAVOUR=DIR` builds another flavour (uvpn's docs/GUI-CONTRACT.md
+section 5): its flavour.json's `apple` object gives the bundle prefix
+(`bundle`) and, in managed mode, the provider's Objective-C class name
+(`provider`), compiled from the folder's `apple/` sources.
+`test/flavour` is a managed example, its provider a stub that signs in
+by itself and hands out the first of the app's profiles:
+
+    FLAVOUR=test/flavour scripts/mac-bootstrap.sh apps
+
 The same steps run in CI (`.github/workflows/engine.yml`), on an Intel
 runner; on Apple silicon the arm64 slices are the ones that run.
 
