@@ -51,9 +51,10 @@ public struct Message: Equatable, Sendable {
         return out
     }
 
-    /// A message as received.  A line without "=" is ignored.
-    public init(data: Data) throws(ProtocolError) {
-        guard data.count <= Self.maxSize else { throw ProtocolError("message too big") }
+    /// A message as received, of at most @max bytes.  A line without "="
+    /// is ignored.
+    public init(data: Data, max: Int = maxSize) throws(ProtocolError) {
+        guard data.count <= max else { throw ProtocolError("message too big") }
         fields = []
         body = Data()
         var rest = data[...]
