@@ -14,7 +14,8 @@ exists, and what waits for the account.
        xcodebuild -downloadPlatform iOS     # the iOS SDK and a simulator
 
 2. Homebrew (https://brew.sh).  `scripts/mac-bootstrap.sh` installs
-   meson, ninja, pkgconf and openssl@3 from it when they are missing.
+   meson, ninja, pkgconf, openssl@3 and xcodegen from it when they are
+   missing.
 
 3. The checkout, with its submodules:
 
@@ -26,6 +27,7 @@ exists, and what waits for the account.
     scripts/mac-bootstrap.sh native     # libdco and uvpn for this Mac, tests
     scripts/mac-bootstrap.sh engine     # the xcframeworks, checked
     scripts/mac-bootstrap.sh kit        # UvpnKit's tests (docs/UVPNKIT.md)
+    scripts/mac-bootstrap.sh apps       # the iOS and macOS apps, unsigned
     scripts/mesh-sim.sh                 # a mesh of 4 iOS simulators and the Mac
 
 `native` runs libdco's tests and uvpn's unit tests, then
@@ -47,6 +49,15 @@ Only `uvpn_*` and `ldco_*` are global in `UvpnEngine`; OpenSSL's
 symbols are all global in `OpenSSL.xcframework`.  An app links that one
 copy of OpenSSL and no other: a second one, from an SDK, would clash at
 link time or have one copy serve both.
+
+`apps` generates `Apps/uvpn.xcodeproj` from `Apps/project.yml` and
+builds the apps unsigned into `build/apps`.  The iOS app runs on a
+simulator and the macOS app on the Mac, but neither can start its
+packet tunnel before signing.  A debug build launched with `-demo
+PHASE` (connecting, signin, signin-web, connected, mesh, disconnecting,
+log) shows a sample session instead, for screenshots:
+
+    xcrun simctl launch booted io.uvpn.ios -demo mesh
 
 The same steps run in CI (`.github/workflows/engine.yml`), on an Intel
 runner; on Apple silicon the arm64 slices are the ones that run.

@@ -45,6 +45,22 @@ jobs:
       # build: it runs where scripts/mac-bootstrap.sh does
       - name: UvpnKit
         run: swift test
+      # XcodeGen's release, by hash: Homebrew would build it from source here
+      - name: Install XcodeGen
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" |
+            shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Apps, unsigned
+        run: |
+          xcodegen --spec Apps/project.yml
+          for t in "uvpn-ios:generic/platform=iOS Simulator" "uvpn-macos:platform=macOS"; do
+            xcodebuild -project Apps/uvpn.xcodeproj -scheme "${t%%:*}" -destination "${t#*:}" \
+              -derivedDataPath build/apps CODE_SIGNING_ALLOWED=NO -quiet build
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: xcframeworks

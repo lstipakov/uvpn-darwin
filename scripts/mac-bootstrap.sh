@@ -4,15 +4,17 @@
 # scripts/mac-bootstrap.sh — set a Mac up and build and test everything
 #
 # 1. installs what is missing from Homebrew: meson, ninja, pkgconf,
-#    openssl@3
+#    openssl@3, xcodegen
 # 2. builds libdco and uvpn for this Mac, runs their unit tests and two
 #    embedded engines in a mesh over 127.0.0.1 (scripts/mesh-test.sh):
 #    the Command Line Tools are enough
 # 3. checks Xcode, with the iOS platform, then builds the engine's
 #    xcframeworks and checks them, on a simulator too
 # 4. runs UvpnKit's tests, with a tunnel to step 2's embed-host
+# 5. generates the Xcode project (Apps/project.yml) and builds the iOS and
+#    macOS apps, unsigned
 #
-# Each step can run alone:  scripts/mac-bootstrap.sh [tools|native|engine|kit]
+# Each step can run alone:  scripts/mac-bootstrap.sh [tools|native|engine|kit|apps]
 # Output goes to build/ in the checkout.  Nothing needs root, and no
 # Apple developer account is needed for any of it.
 #
@@ -46,7 +48,7 @@ tools() {
     fi
     command -v brew >/dev/null ||
         die "no Homebrew: see https://brew.sh"
-    for f in meson ninja pkgconf openssl@3; do
+    for f in meson ninja pkgconf openssl@3 xcodegen; do
         brew list --formula "$f" >/dev/null 2>&1 || brew install "$f"
     done
     [ -f "$root/external/uvpn/include/uvpn.h" ] ||
@@ -100,11 +102,25 @@ kit() {
     (cd "$root" && swift test)
 }
 
+apps() {
+    say "the apps, unsigned"
+    [ -d "$build/engine/UvpnEngine.xcframework" ] ||
+        die "no engine: scripts/mac-bootstrap.sh engine"
+    xcodegen --spec "$root/Apps/project.yml"
+    for t in "uvpn-ios:generic/platform=iOS Simulator" "uvpn-macos:platform=macOS"; do
+        xcodebuild -project "$root/Apps/uvpn.xcodeproj" -scheme "${t%%:*}" \
+            -destination "${t#*:}" -derivedDataPath "$build/apps" \
+            CODE_SIGNING_ALLOWED=NO -quiet build
+    done
+    say "ok: $build/apps/Build/Products"
+}
+
 case $step in
 tools) tools ;;
 native) tools; native ;;
 engine) tools; xcode; engine ;;
 kit) tools; xcode; kit ;;
-all) tools; native; xcode; engine; kit ;;
-*) die "usage: $0 [tools|native|engine|kit]" ;;
+apps) tools; xcode; apps ;;
+all) tools; native; xcode; engine; kit; apps ;;
+*) die "usage: $0 [tools|native|engine|kit|apps]" ;;
 esac
