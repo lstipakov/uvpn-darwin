@@ -12,7 +12,8 @@
 #
 #   OUT/UvpnEngine.xcframework  the engine, with uvpn.h, libdco.h and a
 #                               module map (import UvpnEngine)
-#   OUT/OpenSSL.xcframework     libssl and libcrypto, which it links
+#   OUT/OpenSSL.xcframework     libssl and libcrypto, which it links, with
+#                               their headers, for a flavour's own C code
 #
 # Usage:  Engine/build-engine.sh OPENSSL OUT
 #   OPENSSL  build-openssl.sh's output
@@ -130,9 +131,10 @@ xcodebuild -create-xcframework \
     -library "$work/ios-sim/UvpnEngine/libUvpnEngine.a" -headers "$headers" \
     -library "$work/macos/UvpnEngine/libUvpnEngine.a" -headers "$headers" \
     -output "$out/UvpnEngine.xcframework" >/dev/null
+# OpenSSL's configuration.h differs by platform, not by arch
 xcodebuild -create-xcframework \
-    -library "$work/ios/OpenSSL/libOpenSSL.a" \
-    -library "$work/ios-sim/OpenSSL/libOpenSSL.a" \
-    -library "$work/macos/OpenSSL/libOpenSSL.a" \
+    -library "$work/ios/OpenSSL/libOpenSSL.a" -headers "$ssl/ios-arm64/include" \
+    -library "$work/ios-sim/OpenSSL/libOpenSSL.a" -headers "$ssl/ios-sim-arm64/include" \
+    -library "$work/macos/OpenSSL/libOpenSSL.a" -headers "$ssl/macos-arm64/include" \
     -output "$out/OpenSSL.xcframework" >/dev/null
 echo "engine: $out/UvpnEngine.xcframework, $out/OpenSSL.xcframework"
