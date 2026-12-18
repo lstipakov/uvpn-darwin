@@ -1,0 +1,4 @@
+module StubNative {
+    header "stub.h"
+    export *
+}

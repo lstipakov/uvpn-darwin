@@ -15,6 +15,7 @@
 // Author: Antonio Quartulli <antonio@clavenza.it>
 
 import Foundation
+import StubNative
 import Synchronization
 import UvpnManaged
 import UvpnNet
@@ -46,6 +47,7 @@ final class StubProvider: NSObject, Provider {
 
     func start(link: ProviderLink) {
         state.withLock { $0.link = link }
+        log("native code: \(String(cString: stub_openssl()))")
         account(signedIn ? "signed-in" : "signed-out")
     }
 

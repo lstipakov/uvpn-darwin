@@ -18,6 +18,7 @@
   "support": "https://support.example.com/vpn",
   "apple": {
     "bundle": "com.example.vpn",
-    "provider": "StubProvider"
+    "provider": "StubProvider",
+    "native": "apple-native"
   }
 }
