@@ -16,9 +16,11 @@ private struct Handoff<T>: @unchecked Sendable {
 }
 
 /// The extensions' principal class subclasses this and adds nothing.  The
-/// app starts it with the option "profile", a name in ProfileStore.shared.
+/// app starts it with the option "profile", a name in ProfileStore.shared,
+/// and "managed", true, for the provider's in ProfileStore.managed.
 open class TunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     public static let profileOption = "profile"
+    public static let managedOption = "managed"
 
     private var engine: Engine?
     private var host: StatusHost?
@@ -28,10 +30,11 @@ open class TunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     open override func startTunnel(options: [String: NSObject]?,
                                    completionHandler: @escaping (Error?) -> Void) {
         // on demand, or from Settings: the profile the app last started
-        let name = options?[Self.profileOption] as? String
-            ?? (protocolConfiguration as? NETunnelProviderProtocol)?
-                .providerConfiguration?[Self.profileOption] as? String
-        let store = ProfileStore.shared
+        let saved = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
+        let name = options?[Self.profileOption] as? String ?? saved?[Self.profileOption] as? String
+        let managed = (options?[Self.managedOption] as? NSNumber)?.boolValue
+            ?? saved?[Self.managedOption] as? Bool ?? false
+        let store = managed ? ProfileStore.managed : ProfileStore.shared
         guard let name, store.names().contains(name) else {
             return completionHandler(NEVPNError(.configurationInvalid))
         }
