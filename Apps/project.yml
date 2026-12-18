@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: MPL-2.0
+#
+# The iOS and macOS apps and their packet tunnels, for XcodeGen:
+#   xcodegen --spec Apps/project.yml      (scripts/mac-bootstrap.sh apps)
+# Everything but the screens' shell and the extensions' principal class
+# comes from the package at the top (docs/UVPNKIT.md).  Info.plists and
+# entitlements are generated into Apps/Generated.
+#
+# Copyright (C) 2026 Clavenza Srl
+# Author: Antonio Quartulli <antonio@clavenza.it>
+
+name: uvpn
+options:
+  bundleIdPrefix: io.uvpn
+  deploymentTarget:
+    iOS: "18.0"
+    macOS: "15.0"
+  generateEmptyDirectories: false
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    # set with the team, when signing: DEVELOPMENT_TEAM
+packages:
+  UvpnKit:
+    path: ..
+
+targetTemplates:
+  App:
+    type: application
+    sources: [App]
+    dependencies:
+      - package: UvpnKit
+        product: UvpnUI
+    settings:
+      base:
+        INFOPLIST_KEY_CFBundleDisplayName: uvpn
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+  Tunnel:
+    type: app-extension
+    sources: [Tunnel]
+    dependencies:
+      - package: UvpnKit
+        product: UvpnKit
+
+targets:
+  uvpn-ios:
+    templates: [App]
+    platform: iOS
+    dependencies:
+      - target: uvpn-ios-tunnel
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.uvpn.ios
+        TARGETED_DEVICE_FAMILY: "1,2"
+    info:
+      path: Generated/ios/Info.plist
+      properties:
+        CFBundleDisplayName: uvpn
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Dark
+        ITSAppUsesNonExemptEncryption: true
+    entitlements:
+      path: Generated/ios/app.entitlements
+      properties:
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        com.apple.security.application-groups: [group.io.uvpn]
+
+  uvpn-ios-tunnel:
+    templates: [Tunnel]
+    platform: iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.uvpn.ios.tunnel
+    info:
+      path: Generated/ios/tunnel-Info.plist
+      properties:
+        CFBundleDisplayName: uvpn
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnel
+    entitlements:
+      path: Generated/ios/tunnel.entitlements
+      properties:
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        com.apple.security.application-groups: [group.io.uvpn]
+
+  uvpn-macos:
+    templates: [App]
+    platform: macOS
+    dependencies:
+      - target: uvpn-macos-tunnel
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.uvpn.macos
+    info:
+      path: Generated/macos/Info.plist
+      properties:
+        CFBundleDisplayName: uvpn
+        LSApplicationCategoryType: public.app-category.utilities
+        ITSAppUsesNonExemptEncryption: true
+    entitlements:
+      path: Generated/macos/app.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-only: true
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        com.apple.security.application-groups: [group.io.uvpn]
+
+  uvpn-macos-tunnel:
+    templates: [Tunnel]
+    platform: macOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.uvpn.macos.tunnel
+    info:
+      path: Generated/macos/tunnel-Info.plist
+      properties:
+        CFBundleDisplayName: uvpn
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnel
+    entitlements:
+      path: Generated/macos/tunnel.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.network.server: true
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        com.apple.security.application-groups: [group.io.uvpn]

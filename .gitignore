@@ -2,3 +2,6 @@
 /build/
 /.build/
 /.swiftpm/
+# XcodeGen's, from Apps/project.yml
+/Apps/Generated/
+/Apps/*.xcodeproj/
