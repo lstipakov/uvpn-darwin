@@ -12,6 +12,7 @@
 import Foundation
 @preconcurrency import NetworkExtension
 import Observation
+import UvpnManaged
 import UvpnNet
 
 @MainActor @Observable
@@ -28,6 +29,8 @@ public final class TunnelController {
     /// A sign-in the user has not seen yet.
     public var prompt: AuthPrompt?
     public private(set) var log: [String] = []
+    /// Managed mode's host, told of each change of the tunnel.
+    public weak var host: ProviderHost?
 
     public let store: ProfileStore
     private let tunnelBundleID: String
@@ -37,6 +40,8 @@ public final class TunnelController {
     private var logEpoch: UInt64 = 0
     private var polling: Task<Void, Never>?
     private var lastVPN = NEVPNStatus.invalid
+    /// a replace of the managed tunnel: started once the old one is down
+    private var replacing = false
 
     /// @tunnelBundleID: the packet tunnel extension's bundle identifier.
     public init(tunnelBundleID: String, store: ProfileStore = .shared) {
@@ -77,24 +82,30 @@ public final class TunnelController {
     public func connect() async {
         guard let name = selected else { return }
         do {
-            let m = manager ?? NETunnelProviderManager()
-            let proto = NETunnelProviderProtocol()
-            proto.providerBundleIdentifier = tunnelBundleID
-            proto.serverAddress = name
-            proto.providerConfiguration = ["profile": name]
-            m.protocolConfiguration = proto
-            m.localizedDescription = "uvpn"
-            m.isEnabled = true
-            try await m.saveToPreferences()
-            // a saved manager is usable only once loaded again
-            try await m.loadFromPreferences()
-            manager = m
-            try m.connection.startVPNTunnel(options: ["profile": name as NSString])
+            try await start(name, managed: false)
             error = nil
         } catch {
             self.error = error.localizedDescription
         }
         await poll()
+    }
+
+    /// Start the tunnel with profile @name, of the managed store if @managed.
+    private func start(_ name: String, managed: Bool) async throws {
+        let m = manager ?? NETunnelProviderManager()
+        let proto = NETunnelProviderProtocol()
+        proto.providerBundleIdentifier = tunnelBundleID
+        proto.serverAddress = managed ? (host?.status["account-org"] ?? "managed") : name
+        proto.providerConfiguration = ["profile": name, "managed": managed]
+        m.protocolConfiguration = proto
+        m.localizedDescription = "uvpn"
+        m.isEnabled = true
+        try await m.saveToPreferences()
+        // a saved manager is usable only once loaded again
+        try await m.loadFromPreferences()
+        manager = m
+        try m.connection.startVPNTunnel(options: ["profile": name as NSString,
+                                                  "managed": NSNumber(value: managed)])
     }
 
     public func disconnect() async {
@@ -170,13 +181,20 @@ public final class TunnelController {
             let l = try await client.log(since: logSince)
             if l.epoch != logEpoch {
                 // a new connection: its log starts over
-                (logEpoch, logSince, log) = (l.epoch, 0, [])
+                (logEpoch, logSince) = (l.epoch, 0)
                 return await refreshLog()
             }
-            log += l.lines
-            log.removeFirst(max(0, log.count - 2000))
+            append(l.lines)
             logSince = l.next
         } catch {}
+    }
+
+    /// A line of the app's own (the provider's host).
+    public func note(_ line: String) { append([line]) }
+
+    private func append(_ lines: [String]) {
+        log += lines
+        log.removeFirst(max(0, log.count - 2000))
     }
 
     public func clearLog() { log = [] }
@@ -215,9 +233,20 @@ public final class TunnelController {
         profiles = store.names()
         let vpn = manager?.connection.status ?? .invalid
         defer { lastVPN = vpn }
+        var failure: String?
         if vpn == .disconnected, [.connecting, .reasserting, .connected].contains(lastVPN) {
-            await lastError()
+            failure = await lastError()
         }
+        if replacing && (vpn == .disconnected || vpn == .invalid) {
+            replacing = false
+            failure = nil
+            do {
+                try await start(ProfileStore.managedName, managed: true)
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
+        host?.tunnelChanged(phase, failure: failure)
         var s = SessionStatus()
         s.profiles = profiles
         switch vpn {
@@ -248,17 +277,67 @@ public final class TunnelController {
 
     /// Why the tunnel went down, if it failed: the provider's own error
     /// (a profile the engine refuses) rather than NetworkExtension's.
-    private func lastError() async {
+    private func lastError() async -> String? {
         do {
             try await manager?.connection.fetchLastDisconnectError()
+            return nil
         } catch {
             let ns = error as NSError
             self.error = (ns.userInfo[NSUnderlyingErrorKey] as? Error ?? error).localizedDescription
+            return self.error
         }
+    }
+
+    private var activeManaged: Bool {
+        (manager?.protocolConfiguration as? NETunnelProviderProtocol)?
+            .providerConfiguration?["managed"] as? Bool ?? false
     }
 
     private var activeProfile: String {
         (manager?.protocolConfiguration as? NETunnelProviderProtocol)?
             .providerConfiguration?["profile"] as? String ?? ""
+    }
+}
+
+// The managed tunnel, as the provider's host drives it
+extension TunnelController: ManagedTunnel {
+    public var phase: TunnelPhase {
+        // a replace goes on: its stop is no Disconnect
+        if replacing { return TunnelPhase(.connecting, managed: true) }
+        let state: TunnelPhase.State = switch manager?.connection.status ?? .invalid {
+        case .connecting, .reasserting: .connecting
+        case .connected: .up
+        case .disconnecting: .disconnecting
+        default: .down
+        }
+        return TunnelPhase(state, managed: state != .down && activeManaged)
+    }
+
+    public func startManaged(_ profile: Data) {
+        Task {
+            do {
+                try ProfileStore.managed.add(ProfileStore.managedName, text: profile, replacing: true)
+                // until uvpn can reload a running tunnel, a replace is a
+                // stop, then a start
+                if phase.state != .down {
+                    replacing = true
+                    manager?.connection.stopVPNTunnel()
+                } else {
+                    try await start(ProfileStore.managedName, managed: true)
+                }
+                await poll()
+            } catch {
+                host?.tunnelChanged(phase, failure: error.localizedDescription)
+            }
+        }
+    }
+
+    public func stopTunnel() {
+        replacing = false
+        manager?.connection.stopVPNTunnel()
+    }
+
+    public func forgetManaged() {
+        try? ProfileStore.managed.remove(ProfileStore.managedName)
     }
 }

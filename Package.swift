@@ -29,7 +29,7 @@ let package = Package(
         // managed mode, the apps' side: no engine, no NetworkExtension
         .target(name: "UvpnManaged", dependencies: ["UvpnNet", "CPhost"]),
         // the apps' screens and their side of the tunnel: no engine
-        .target(name: "UvpnUI", dependencies: ["UvpnNet"]),
+        .target(name: "UvpnUI", dependencies: ["UvpnNet", "UvpnManaged"]),
         .testTarget(name: "UvpnNetTests", dependencies: ["UvpnNet"]),
         .testTarget(name: "UvpnManagedTests", dependencies: ["UvpnManaged"]),
         .testTarget(name: "UvpnKitTests", dependencies: ["UvpnKit"],
