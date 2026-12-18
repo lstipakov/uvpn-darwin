@@ -62,7 +62,12 @@ log) shows a sample session instead, for screenshots:
 `FLAVOUR=DIR` builds another flavour (uvpn's docs/GUI-CONTRACT.md
 section 5): its flavour.json's `apple` object gives the bundle prefix
 (`bundle`) and, in managed mode, the provider's Objective-C class name
-(`provider`), compiled from the folder's `apple/` sources.
+(`provider`), compiled from the folder's `apple/` sources.  `native`
+names a folder of the flavour's C code: built into a static library
+with the engine's OpenSSL (its headers included), imported in Swift
+through the folder's `module.modulemap`, with the build settings of its
+`native.xcconfig` if there is one.  A managed macOS app may reach the
+network and its own Keychain group: its provider runs in it.
 `test/flavour` is a managed example, its provider a stub that signs in
 by itself and hands out the first of the app's profiles:
 

@@ -2,8 +2,10 @@
 #
 # The iOS and macOS apps and their packet tunnels, for XcodeGen, of the
 # flavour scripts/build-apps.sh names in the environment: FLAVOUR_DIR,
-# FLAVOUR_PRODUCT, FLAVOUR_BUNDLE.  Everything but the screens' shell and
-# the extensions' principal class comes from the package at the top
+# FLAVOUR_PRODUCT, FLAVOUR_BUNDLE, FLAVOUR_NATIVE; what the flavour adds
+# (its C code, a managed app's entitlements) it writes into
+# Generated/flavour.yml.  Everything but the screens' shell and the
+# extensions' principal class comes from the package at the top
 # (docs/UVPNKIT.md).  Info.plists and entitlements are generated into
 # Apps/Generated.
 #
@@ -11,6 +13,9 @@
 # Author: Antonio Quartulli <antonio@clavenza.it>
 
 name: uvpn
+include:
+  - path: Generated/flavour.yml
+    relativePaths: false
 options:
   bundleIdPrefix: ${FLAVOUR_BUNDLE}
   deploymentTarget:
@@ -36,7 +41,7 @@ targetTemplates:
       # flavour.json and assets as resources, apple/ as sources
       - path: ${FLAVOUR_DIR}
         name: Flavour
-        excludes: ["src", "native", "*.sh"]
+        excludes: ["src", "native", "${FLAVOUR_NATIVE}", "*.sh"]
     dependencies:
       - package: UvpnKit
         product: UvpnUI
