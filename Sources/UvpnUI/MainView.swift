@@ -3,24 +3,31 @@
 // UvpnUI: the main screen, as the Android app's
 //
 // One screen: the orb, the profile and its state, one button, then the
-// profiles while idle or the session while connected, and the log.
+// profiles while idle or the session while connected, and the log.  In
+// managed mode, the provider's account and tunnel instead of profiles.
 //
 // Copyright (C) 2026 Clavenza Srl
 // Author: Antonio Quartulli <antonio@clavenza.it>
 
 import SwiftUI
 import UniformTypeIdentifiers
+import UvpnManaged
 import UvpnNet
 
 public struct MainView: View {
     @Bindable var controller: TunnelController
+    var host: ProviderHost?
+    var flavour: Flavour
     @State private var importing = false
     @State private var showingLog = false
     @State private var answer = ""
     @State private var signIn: (url: URL, peer: String)?
     @Environment(\.openURL) private var openURL
 
-    public init(controller: TunnelController) { self.controller = controller }
+    /// @host: managed mode's, with its @flavour.
+    public init(controller: TunnelController, host: ProviderHost? = nil, flavour: Flavour = .uvpn) {
+        (self.controller, self.host, self.flavour) = (controller, host, flavour)
+    }
 
     enum Phase { case noProfiles, idle, connecting, connected, disconnecting }
 
@@ -36,23 +43,11 @@ public struct MainView: View {
     public var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                OrbView(phase: phase == .connected ? .connected : phase == .connecting ? .connecting : .idle)
-                    .padding(.bottom, 16)
-                Text(title).font(Theme.title).foregroundStyle(Theme.text)
-                    .multilineTextAlignment(.center).lineLimit(2)
-                subtitle.padding(.top, 6)
-                primary.padding(.top, 24)
-                Group {
-                    switch phase {
-                    case .noProfiles, .idle:
-                        ProfilesCard(controller: controller, importing: $importing)
-                    case .connecting, .connected:
-                        ConnectionView(status: controller.status, traffic: controller.traffic)
-                    case .disconnecting:
-                        EmptyView()
-                    }
+                if let host {
+                    ManagedView(host: host, controller: controller, flavour: flavour)
+                } else {
+                    vanilla
                 }
-                .padding(.top, 28)
                 Button("Show log") { showingLog = true }
                     .buttonStyle(LinkButtonStyle(color: Theme.dim))
                     .padding(.vertical, 24)
@@ -75,6 +70,7 @@ public struct MainView: View {
         .tint(Theme.accent)
         .task {
             controller.start()
+            host?.start()
             #if DEBUG
             showingLog = Demo.phase == "log"
             #endif
@@ -110,6 +106,26 @@ public struct MainView: View {
                 controller.prompt = nil
             }
         }
+    }
+
+    @ViewBuilder private var vanilla: some View {
+        OrbView(phase: phase == .connected ? .connected : phase == .connecting ? .connecting : .idle)
+            .padding(.bottom, 16)
+        Text(title).font(Theme.title).foregroundStyle(Theme.text)
+            .multilineTextAlignment(.center).lineLimit(2)
+        subtitle.padding(.top, 6)
+        primary.padding(.top, 24)
+        Group {
+            switch phase {
+            case .noProfiles, .idle:
+                ProfilesCard(controller: controller, importing: $importing)
+            case .connecting, .connected:
+                ConnectionView(status: controller.status, traffic: controller.traffic)
+            case .disconnecting:
+                EmptyView()
+            }
+        }
+        .padding(.top, 28)
     }
 
     private var challengeShown: Binding<Bool> {
