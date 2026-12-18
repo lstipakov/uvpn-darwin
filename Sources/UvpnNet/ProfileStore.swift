@@ -19,10 +19,16 @@ public struct ProfileStore: Sendable {
 
     /// The app group's profiles; without the group (an unsigned build),
     /// the process's own Application Support.
-    public static var shared: ProfileStore {
-        let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
+    public static var shared: ProfileStore { ProfileStore(directory: base.appendingPathComponent("profiles")) }
+
+    /// The provider's profile (managed mode), apart from the user's.
+    public static var managed: ProfileStore { ProfileStore(directory: base.appendingPathComponent("managed")) }
+    /// Its one name.
+    public static let managedName = "managed"
+
+    private static var base: URL {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
             ?? URL.applicationSupportDirectory
-        return ProfileStore(directory: base.appendingPathComponent("profiles", isDirectory: true))
     }
 
     public enum Failure: Error, Equatable, LocalizedError {
