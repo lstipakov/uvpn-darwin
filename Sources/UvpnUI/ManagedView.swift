@@ -19,7 +19,14 @@ struct ManagedView: View {
     var flavour: Flavour
     @State private var confirmingRemove = false
 
-    private var screen: ManagedScreen { ManagedScreen.of(host.status, texts: flavour.texts) }
+    private var status: [String: String] {
+        #if DEBUG
+        if let s = Demo.managed { return s }
+        #endif
+        return host.status
+    }
+
+    private var screen: ManagedScreen { ManagedScreen.of(status, texts: flavour.texts) }
 
     var body: some View {
         let s = screen
@@ -69,7 +76,7 @@ struct ManagedView: View {
     }
 
     private var title: String {
-        let org = Clean.text(host.status["account-org"] ?? "", max: 64)
+        let org = Clean.text(status["account-org"] ?? "", max: 64)
         return org.isEmpty ? flavour.product : org
     }
 
@@ -91,7 +98,7 @@ struct ManagedView: View {
     private func under(_ s: ManagedScreen) -> String? {
         if let u = s.under { return u }
         guard s.screen == "ready" || s.screen == "connected" else { return nil }
-        let user = Clean.text(host.status["account-user"] ?? "", max: 64)
+        let user = Clean.text(status["account-user"] ?? "", max: 64)
         return user.isEmpty ? nil : user
     }
 

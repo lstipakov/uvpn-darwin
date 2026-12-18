@@ -4,7 +4,9 @@
 //
 // Debug builds only.  Launched with "-demo PHASE", the app shows PHASE
 // (connecting, signin, signin-web, connected, mesh, disconnecting, log)
-// instead of asking the tunnel.
+// instead of asking the tunnel.  A managed flavour's screens are m-PHASE
+// (signed-out, signing-in, ready, connecting, connected, failed,
+// removing), instead of asking its provider.
 //
 // Copyright (C) 2026 Clavenza Srl
 // Author: Antonio Quartulli <antonio@clavenza.it>
@@ -26,7 +28,37 @@ enum Demo {
         return p
     }
 
+    /// The provider's status in m-PHASE, nil in any other phase.
+    static var managed: [String: String]? {
+        guard let phase, phase.hasPrefix("m-") else { return nil }
+        var s = ["managed": "1", "account": "signed-in", "account-enrolled": "1",
+                 "account-user": "demo@example.com", "account-org": "Example",
+                 "state": "disconnected", "tunnel-owner": "none"]
+        switch phase.dropFirst(2) {
+        case "signed-out":
+            s["account"] = "signed-out"
+            s["account-enrolled"] = "0"
+            s["account-user"] = nil
+        case "signing-in":
+            s["account"] = "signing-in"
+            s["account-text"] = "Approve the sign-in on your phone."
+        case "connecting":
+            (s["state"], s["tunnel-owner"]) = ("connecting", "self")
+        case "connected":
+            (s["state"], s["tunnel-owner"]) = ("connected", "self")
+        case "failed":
+            s["tunnel-reason"] = "error"
+            s["tunnel-text"] = "The server refused the connection."
+        case "removing":
+            s["account"] = "removing"
+        default:
+            break
+        }
+        return s
+    }
+
     static func session(_ phase: String) -> SessionStatus {
+        let phase = phase.hasPrefix("m-") ? String(phase.dropFirst(2)) : phase
         var s = SessionStatus()
         s.active = "work"
         s.profiles = ["home", "work"]
