@@ -139,6 +139,16 @@ public final class Phost {
         return (try? Message(data: text)) ?? Message()
     }
 
+    /// @msg as one line for a log: its keys, and of a body (a profile,
+    /// which holds keys) only its size.
+    public static func summary(_ msg: Data) -> String {
+        var out = [CChar](repeating: 0, count: Int(PH_MSG_MAX))
+        msg.withUnsafeBytes { m in
+            m.withMemoryRebound(to: CChar.self) { ph_summary($0.baseAddress, msg.count, &out, out.count) }
+        }
+        return String(decoding: out.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+    }
+
     // MARK: phost's buffers
 
     /// What @fill appends to an empty ph_out of @cap bytes; nothing if it

@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// Copyright (C) 2026 Clavenza Srl
+// Author: Antonio Quartulli <antonio@clavenza.it>
+
+import Foundation
+import Synchronization
+import Testing
+import UvpnNet
+@testable import UvpnManaged
+
+/// Records what the host sends it; sends what a test tells it to.
+final class Recorder: Provider {
+    let got = Mutex<[Message]>([])
+    let link = Mutex<ProviderLink?>(nil)
+
+    func start(link: ProviderLink) { self.link.withLock { $0 = link } }
+    func receive(_ msg: Message) { got.withLock { $0.append(msg) } }
+
+    func send(_ m: Message) { link.withLock { $0 }?.send(m) }
+    func has(_ match: (Message) -> Bool) -> Bool { got.withLock { $0.contains(where: match) } }
+}
+
+@MainActor
+final class FakeTunnel: ManagedTunnel {
+    var phase = TunnelPhase.down
+    var started: [Data] = []
+    var stops = 0
+    var forgot = 0
+
+    func startManaged(_ profile: Data) { started.append(profile) }
+    func stopTunnel() { stops += 1 }
+    func forgetManaged() { forgot += 1 }
+}
+
+/// Wait until @cond holds, a second at most.
+@MainActor
+private func until(_ cond: () -> Bool) async -> Bool {
+    for _ in 0..<200 {
+        if cond() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return cond()
+}
+
+@MainActor
+@Suite struct ProviderHosting {
+    let provider = Recorder()
+    let tunnel = FakeTunnel()
+    let host: ProviderHost
+    let profile = Data("client\nremote vpn.example.com 1194\n".utf8)
+
+    init() {
+        host = ProviderHost(provider: provider, tunnel: tunnel, log: { _ in })
+    }
+
+    private func started() async -> Bool {
+        host.start()
+        return await until { provider.link.withLock { $0 } != nil }
+    }
+
+    private func set(_ p: TunnelPhase, failure: String? = nil) {
+        tunnel.phase = p
+        host.tunnelChanged(p, failure: failure)
+    }
+
+    @Test func signInThenConnect() async {
+        #expect(await started())
+        #expect(host.status["account"] == "starting")
+        #expect(await until { provider.has { $0["ev"] == "tunnel" && $0["state"] == "down" } })
+
+        provider.send(.request("account-set", id: "1", [("state", "signed-out")]))
+        #expect(await until { host.status["account"] == "signed-out" })
+        #expect(host.status["state"] == "disconnected")
+        #expect(host.status["tunnel-owner"] == "none")
+
+        host.press("sign-in")
+        #expect(host.status["account"] == "signing-in")
+        #expect(await until { provider.has { $0["ev"] == "user" && $0["action"] == "sign-in" } })
+
+        provider.send(.request("account-set", id: "2", [("state", "signed-in"), ("user", "ann")]))
+        provider.send(.request("tunnel-up", id: "3", body: profile))
+        #expect(await until { tunnel.started == [profile] })
+        #expect(host.status["state"] == "connecting")
+        #expect(host.status["tunnel-owner"] == "self")
+
+        set(TunnelPhase(.connecting, managed: true))
+        set(TunnelPhase(.up, managed: true))
+        #expect(host.status["state"] == "connected")
+        #expect(await until { provider.has { $0["ev"] == "tunnel" && $0["state"] == "up" && $0["owner"] == "self" } })
+    }
+
+    @Test func disconnectHolds() async {
+        #expect(await started())
+        provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
+        provider.send(.request("tunnel-up", id: "2", body: profile))
+        #expect(await until { tunnel.started.count == 1 })
+        set(TunnelPhase(.up, managed: true))
+
+        host.press("disconnect")
+        #expect(tunnel.stops == 1)
+        #expect(host.status["state"] == "disconnecting")
+        set(.down)
+        #expect(host.status["state"] == "disconnected")
+        #expect(host.status["tunnel-reason"] == "user")
+        #expect(await until { provider.has { $0["ev"] == "user" && $0["action"] == "disconnect" } })
+
+        provider.send(.request("tunnel-up", id: "3", body: profile))
+        #expect(await until { provider.has { $0["id"] == "3" && $0["errno"] == "EPERM" } })
+        #expect(tunnel.started.count == 1)
+    }
+
+    @Test func stoppedElsewhereIsTheUsers() async {
+        #expect(await started())
+        provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
+        provider.send(.request("tunnel-up", id: "2", body: profile))
+        #expect(await until { tunnel.started.count == 1 })
+        set(TunnelPhase(.up, managed: true))
+        // turned off in Settings: no failure, not the host's stop
+        set(.down)
+        #expect(await until { provider.has { $0["ev"] == "user" && $0["action"] == "disconnect" } })
+        provider.send(.request("tunnel-up", id: "3", body: profile))
+        #expect(await until { provider.has { $0["id"] == "3" && $0["errno"] == "EPERM" } })
+    }
+
+    @Test func failureIsShown() async {
+        #expect(await started())
+        provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
+        provider.send(.request("tunnel-up", id: "2", body: profile))
+        #expect(await until { tunnel.started.count == 1 })
+        set(.down, failure: "the engine refused the profile")
+        #expect(host.status["tunnel-reason"] == "error")
+        #expect(host.status["tunnel-text"] == "the engine refused the profile")
+        #expect(host.status["state"] == "disconnected")
+        #expect(await until { provider.has { $0["ev"] == "tunnel" && $0["error"] == "the engine refused the profile" } })
+    }
+
+    @Test func profilesChecked() async {
+        #expect(await started())
+        provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
+        provider.send(.request("tunnel-up", id: "2", body: Data("remote a 1\ntun-fd 3\n".utf8)))
+        provider.send(.request("tunnel-up", id: "3", body: Data("remote a 1\nauth-user-pass\n".utf8)))
+        #expect(await until { provider.has { $0["id"] == "2" && $0["errno"] == "EINVAL" } })
+        #expect(await until { provider.has { $0["id"] == "3" && $0["errno"] == "EINVAL" } })
+        #expect(tunnel.started.isEmpty)
+        #expect(host.status["tunnel-text"] == "the profile must carry its credentials")
+    }
+
+    @Test func signOutForgetsTheProfile() async {
+        #expect(await started())
+        provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
+        provider.send(.request("tunnel-up", id: "2", body: profile))
+        #expect(await until { tunnel.started.count == 1 })
+        set(TunnelPhase(.up, managed: true))
+        host.press("sign-out")
+        #expect(tunnel.stops == 1)
+        #expect(tunnel.forgot == 1)
+        #expect(host.status["account"] == "signed-out")
+    }
+}
