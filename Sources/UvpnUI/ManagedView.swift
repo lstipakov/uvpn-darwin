@@ -25,7 +25,8 @@ struct ManagedView: View {
         let s = screen
         VStack(spacing: 0) {
             OrbView(phase: s.screen == "connected" ? .connected
-                    : ["connecting", "disconnecting"].contains(s.screen) ? .connecting : .idle)
+                    : ["connecting", "disconnecting"].contains(s.screen) ? .connecting : .idle,
+                    logo: logo)
                 .padding(.bottom, 16)
             Text(title).font(Theme.title).foregroundStyle(Theme.text)
                 .multilineTextAlignment(.center).lineLimit(2)
@@ -54,6 +55,17 @@ struct ManagedView: View {
             Button(flavour.text("remove_confirm_ok"), role: .destructive) { host.press("remove-device") }
             Button(flavour.text("cancel"), role: .cancel) {}
         }
+    }
+
+    /// The flavour's logo, from the app's bundle: PNG only, for now.
+    private var logo: Image? {
+        guard let name = flavour.logo, name.hasSuffix(".png"),
+              let url = Bundle.main.url(forResource: name, withExtension: nil) else { return nil }
+        #if canImport(UIKit)
+        return UIImage(contentsOfFile: url.path).map(Image.init(uiImage:))
+        #else
+        return NSImage(contentsOf: url).map(Image.init(nsImage:))
+        #endif
     }
 
     private var title: String {

@@ -2,6 +2,8 @@
 //
 // UvpnUI: the orb, a diamond with a pulsing halo
 //
+// A flavour's logo takes the diamond's place, in a ring.
+//
 // Copyright (C) 2026 Clavenza Srl
 // Author: Antonio Quartulli <antonio@clavenza.it>
 
@@ -11,6 +13,7 @@ struct OrbView: View {
     enum Phase { case idle, connecting, connected }
 
     var phase: Phase
+    var logo: Image?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -29,6 +32,11 @@ struct OrbView: View {
         case .connecting: (Theme.warn, Theme.upload, 1, 1, 4.0)
         case .connected: (Theme.orbOn, Theme.download, 1, 1, 1.6)
         }
+    }
+
+    /// The outline: the diamond, or the logo's ring.
+    private func outline(_ c: CGPoint, _ r: CGFloat) -> Path {
+        logo == nil ? diamond(c, r) : Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
     }
 
     private func diamond(_ c: CGPoint, _ r: CGFloat) -> Path {
@@ -50,10 +58,16 @@ struct OrbView: View {
             for i in 0..<6 {
                 let f = (t * k.speed / 4 + Double(i) / 6).truncatingRemainder(dividingBy: 1)
                 let rr = r * (1 + 0.65 * f)
-                ctx.stroke(diamond(c, rr), with: .color(k.edge.opacity(0.45 * (1 - f))), lineWidth: 1.5)
+                ctx.stroke(outline(c, rr), with: .color(k.edge.opacity(0.45 * (1 - f))), lineWidth: 1.5)
             }
         }
-        ctx.stroke(diamond(c, r), with: .color(k.edge.opacity(k.edgeAlpha)), lineWidth: 3)
+        ctx.stroke(outline(c, r), with: .color(k.edge.opacity(k.edgeAlpha)), lineWidth: 3)
+        if let logo {
+            let h = r * 0.62
+            ctx.opacity = phase == .idle ? 0.7 : 1
+            ctx.draw(ctx.resolve(logo), in: CGRect(x: c.x - h, y: c.y - h, width: 2 * h, height: 2 * h))
+            return
+        }
         ctx.fill(diamond(c, r * 0.45), with: .color(k.core.opacity(k.coreAlpha)))
     }
 }
