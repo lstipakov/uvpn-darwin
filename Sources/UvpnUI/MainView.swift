@@ -73,7 +73,12 @@ public struct MainView: View {
         .background(Theme.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .tint(Theme.accent)
-        .task { controller.start() }
+        .task {
+            controller.start()
+            #if DEBUG
+            showingLog = Demo.phase == "log"
+            #endif
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .text]) { result in
             if case .success(let url) = result { controller.importProfile(url) }
         }

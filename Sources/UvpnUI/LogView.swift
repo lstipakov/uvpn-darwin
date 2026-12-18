@@ -47,6 +47,9 @@ struct LogView: View {
         .frame(minWidth: 480, minHeight: 360)
         #endif
         .task {
+            #if DEBUG
+            if Demo.phase != nil { return }
+            #endif
             while !Task.isCancelled {
                 await controller.refreshLog()
                 try? await Task.sleep(for: .seconds(1))

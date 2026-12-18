@@ -50,6 +50,14 @@ public final class TunnelController {
     /// Load the tunnel's configuration and poll its status until stop().
     public func start() {
         guard polling == nil else { return }
+        #if DEBUG
+        if let phase = Demo.phase {
+            (status, traffic) = Demo.traffic(Demo.session(phase))
+            prompt = status.auth
+            log = Demo.log
+            return
+        }
+        #endif
         polling = Task { [weak self] in
             await self?.load()
             while !Task.isCancelled {
