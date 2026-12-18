@@ -26,25 +26,36 @@ public enum ProfileText {
         // blanking a line cannot change how the text before it parses;
         // parse again until nothing is left to drop, all the same
         while true {
-            let bad = directives(b).filter { unsafe.contains($0.name) }
+            let bad = parse(b).directives.filter { unsafe.contains($0.name) }
             if bad.isEmpty { return (Data(b), dropped) }
             for d in bad.reversed() { b.removeSubrange(d.line) }
             dropped += bad.map(\.name)
         }
     }
 
+    /// @text prompts for a username and password when it connects: a bare
+    /// auth-user-pass, and no inline block of them.
+    public static func promptsForCredentials(_ text: Data) -> Bool {
+        let p = parse([UInt8](text).filter { $0 != 0x0D })
+        return p.directives.contains { $0.name == "auth-user-pass" && $0.words == 1 }
+            && !p.blocks.contains("auth-user-pass")
+    }
+
     private struct Directive {
         var line: Range<Int>
         var name: String
+        var words: Int
     }
 
     private static func isSpace(_ c: UInt8) -> Bool { c == 0x20 || (0x09...0x0D).contains(c) }
 
-    /// The top-level directives, as uvpn's config reader sees them: comments
-    /// skipped, "<tag>" blocks skipped up to "</tag>" at a line's start, and
-    /// nothing after where the reader would fail.
-    private static func directives(_ b: [UInt8]) -> [Directive] {
+    /// The top-level directives and the inline blocks' tags, as uvpn's
+    /// config reader sees them: comments skipped, "<tag>" blocks skipped up
+    /// to "</tag>" at a line's start, and nothing after where the reader
+    /// would fail.
+    private static func parse(_ b: [UInt8]) -> (directives: [Directive], blocks: [String]) {
         var out: [Directive] = []
+        var blocks: [String] = []
         let n = b.count
         var p = 0
         while p < n {
@@ -69,14 +80,16 @@ public enum ProfileText {
                     q = f + 1
                 }
                 guard let close else { break }
+                blocks.append(String(decoding: tag, as: UTF8.self))
                 p = close + closing.count
                 if p < n && b[p] == 0x0A { p += 1 }
                 continue
             }
-            let word = b[s..<e].prefix { $0 != 0x20 && $0 != 0x09 }
-            out.append(Directive(line: start..<end, name: String(decoding: word, as: UTF8.self)))
+            let words = b[s..<e].split(whereSeparator: { $0 == 0x20 || $0 == 0x09 })
+            out.append(Directive(line: start..<end, name: String(decoding: words[0], as: UTF8.self),
+                                 words: words.count))
         }
-        return out
+        return (out, blocks)
     }
 
     private static func find(_ needle: [UInt8], in b: [UInt8], from: Int) -> Int? {

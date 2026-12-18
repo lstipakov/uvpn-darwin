@@ -57,6 +57,14 @@ import Testing
         #expect(store.names() == ["x"])
     }
 
+    @Test func credentials() {
+        #expect(ProfileText.promptsForCredentials(Data("client\nauth-user-pass\n".utf8)))
+        #expect(!ProfileText.promptsForCredentials(Data("auth-user-pass\n<auth-user-pass>\na\nb\n</auth-user-pass>\n".utf8)))
+        #expect(!ProfileText.promptsForCredentials(Data("auth-user-pass creds.txt\n".utf8)))
+        #expect(!ProfileText.promptsForCredentials(Data("# auth-user-pass\n".utf8)))
+        #expect(ProfileText.promptsForCredentials(Data("auth\r-user-pass\r\n".utf8)))
+    }
+
     @Test func importedNames() {
         #expect(ProfileStore.name(forImported: URL(fileURLWithPath: "/x/My VPN.ovpn")) == "My VPN")
         #expect(ProfileStore.name(forImported: URL(fileURLWithPath: "/x/Zürich.conf")) == "Z_rich")
