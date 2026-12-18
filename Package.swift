@@ -16,12 +16,15 @@ let package = Package(
     products: [
         .library(name: "UvpnKit", targets: ["UvpnKit"]),
         .library(name: "UvpnNet", targets: ["UvpnNet"]),
+        .library(name: "UvpnUI", targets: ["UvpnUI"]),
     ],
     targets: [
         .binaryTarget(name: "UvpnEngine", path: "build/engine/UvpnEngine.xcframework"),
         .binaryTarget(name: "OpenSSL", path: "build/engine/OpenSSL.xcframework"),
         .target(name: "UvpnNet"),
         .target(name: "UvpnKit", dependencies: ["UvpnNet", "UvpnEngine", "OpenSSL"]),
+        // the apps' screens and their side of the tunnel: no engine
+        .target(name: "UvpnUI", dependencies: ["UvpnNet"]),
         .testTarget(name: "UvpnNetTests", dependencies: ["UvpnNet"]),
         .testTarget(name: "UvpnKitTests", dependencies: ["UvpnKit"],
                     resources: [.copy("Fixtures")]),

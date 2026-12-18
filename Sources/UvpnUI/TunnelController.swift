@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// UvpnUI: the app's side of its packet tunnel
+//
+// The tunnel runs only while it is connected: the app starts and stops it
+// through NetworkExtension, asks it for the status over protocol v1 while
+// it runs, and takes the state from NEVPNStatus otherwise.
+//
+// Copyright (C) 2026 Clavenza Srl
+// Author: Antonio Quartulli <antonio@clavenza.it>
+
+import Foundation
+@preconcurrency import NetworkExtension
+import Observation
+import UvpnNet
+
+@MainActor @Observable
+public final class TunnelController {
+    public private(set) var status = SessionStatus()
+    public private(set) var traffic = Traffic()
+    public private(set) var profiles: [String] = []
+    /// The profile Connect connects.
+    public var selected: String? {
+        didSet { UserDefaults.standard.set(selected, forKey: "selected") }
+    }
+    /// The last failure, for the user; nil once it no longer holds.
+    public var error: String?
+    /// A sign-in the user has not seen yet.
+    public var prompt: AuthPrompt?
+    public private(set) var log: [String] = []
+
+    public let store: ProfileStore
+    private let tunnelBundleID: String
+    private var manager: NETunnelProviderManager?
+    private var asked: Int?
+    private var logSince: UInt64 = 0
+    private var logEpoch: UInt64 = 0
+    private var polling: Task<Void, Never>?
+    private var lastVPN = NEVPNStatus.invalid
+
+    /// @tunnelBundleID: the packet tunnel extension's bundle identifier.
+    public init(tunnelBundleID: String, store: ProfileStore = .shared) {
+        self.tunnelBundleID = tunnelBundleID
+        self.store = store
+        profiles = store.names()
+        selected = UserDefaults.standard.string(forKey: "selected").flatMap { profiles.contains($0) ? $0 : nil }
+            ?? profiles.first
+    }
+
+    /// Load the tunnel's configuration and poll its status until stop().
+    public func start() {
+        guard polling == nil else { return }
+        polling = Task { [weak self] in
+            await self?.load()
+            while !Task.isCancelled {
+                await self?.poll()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    public func stop() {
+        polling?.cancel()
+        polling = nil
+    }
+
+    // MARK: the tunnel
+
+    public func connect() async {
+        guard let name = selected else { return }
+        do {
+            let m = manager ?? NETunnelProviderManager()
+            let proto = NETunnelProviderProtocol()
+            proto.providerBundleIdentifier = tunnelBundleID
+            proto.serverAddress = name
+            proto.providerConfiguration = ["profile": name]
+            m.protocolConfiguration = proto
+            m.localizedDescription = "uvpn"
+            m.isEnabled = true
+            try await m.saveToPreferences()
+            // a saved manager is usable only once loaded again
+            try await m.loadFromPreferences()
+            manager = m
+            try m.connection.startVPNTunnel(options: ["profile": name as NSString])
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+        await poll()
+    }
+
+    public func disconnect() async {
+        manager?.connection.stopVPNTunnel()
+        await poll()
+    }
+
+    /// Answer the sign-in challenge of @prompt.
+    public func respond(_ text: String) async {
+        do {
+            try await client?.respond(text)
+        } catch {
+            self.error = "\(error)"
+        }
+    }
+
+    // MARK: profiles
+
+    /// Add the profile in @file, picked by the user.
+    public func importProfile(_ file: URL) {
+        let scoped = file.startAccessingSecurityScopedResource()
+        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+        do {
+            let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size <= ProfileText.maxSize else { throw ProfileStore.Failure.tooLarge }
+            let text = try Data(contentsOf: file)
+            var name = ProfileStore.name(forImported: file)
+            var n = 2
+            while profiles.contains(name) {
+                name = "\(ProfileStore.name(forImported: file).prefix(60)) \(n)"
+                n += 1
+            }
+            let dropped = try store.add(name, text: text)
+            reloadProfiles()
+            selected = name
+            error = dropped.isEmpty ? nil
+                : "removed from \(name): \(Set(dropped).sorted().joined(separator: ", "))"
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    public func rename(_ name: String, to new: String) {
+        do {
+            try store.rename(name, to: new)
+            if selected == name { selected = new }
+            reloadProfiles()
+        } catch {
+            self.error = "\(error)"
+        }
+    }
+
+    public func remove(_ name: String) {
+        do {
+            try store.remove(name)
+            reloadProfiles()
+            if selected == name { selected = profiles.first }
+        } catch {
+            self.error = "\(error)"
+        }
+    }
+
+    public func remotes(_ name: String) -> [String] { store.remotes(name) }
+
+    private func reloadProfiles() { profiles = store.names() }
+
+    // MARK: the log
+
+    /// The log's lines since the last call, while the tunnel runs.
+    public func refreshLog() async {
+        guard let client else { return }
+        do {
+            let l = try await client.log(since: logSince)
+            if l.epoch != logEpoch {
+                // a new connection: its log starts over
+                (logEpoch, logSince, log) = (l.epoch, 0, [])
+                return await refreshLog()
+            }
+            log += l.lines
+            log.removeFirst(max(0, log.count - 2000))
+            logSince = l.next
+        } catch {}
+    }
+
+    public func clearLog() { log = [] }
+
+    // MARK: polling
+
+    private func load() async {
+        do {
+            let all = try await NETunnelProviderManager.loadAllFromPreferences()
+            manager = all.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?
+                .providerBundleIdentifier == tunnelBundleID } ?? all.first
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private var client: TunnelClient? {
+        guard let session = manager?.connection as? NETunnelProviderSession else { return nil }
+        nonisolated(unsafe) let s = session
+        return TunnelClient { data in
+            try await withCheckedThrowingContinuation { c in
+                do {
+                    try s.sendProviderMessage(data) { reply in
+                        if let reply { c.resume(returning: reply) } else {
+                            c.resume(throwing: TunnelClient.Failure(description: "the tunnel did not answer"))
+                        }
+                    }
+                } catch {
+                    c.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func poll() async {
+        profiles = store.names()
+        let vpn = manager?.connection.status ?? .invalid
+        defer { lastVPN = vpn }
+        if vpn == .disconnected, [.connecting, .reasserting, .connected].contains(lastVPN) {
+            await lastError()
+        }
+        var s = SessionStatus()
+        s.profiles = profiles
+        switch vpn {
+        case .connecting, .reasserting, .connected:
+            // the tunnel knows better: its peers, its sign-in requests
+            if let reply = try? await client?.status() {
+                s = reply
+                s.profiles = profiles
+            } else {
+                s.state = .connecting
+                s.active = activeProfile
+            }
+        case .disconnecting:
+            s.state = .disconnecting
+            s.active = activeProfile
+        default:
+            s.state = .disconnected
+        }
+        status = s
+        traffic.update(s, at: ProcessInfo.processInfo.systemUptime)
+        if let a = s.auth, a.seq != asked {
+            asked = a.seq
+            prompt = a
+        } else if s.auth == nil {
+            prompt = nil
+        }
+    }
+
+    /// Why the tunnel went down, if it failed: the provider's own error
+    /// (a profile the engine refuses) rather than NetworkExtension's.
+    private func lastError() async {
+        do {
+            try await manager?.connection.fetchLastDisconnectError()
+        } catch {
+            let ns = error as NSError
+            self.error = (ns.userInfo[NSUnderlyingErrorKey] as? Error ?? error).localizedDescription
+        }
+    }
+
+    private var activeProfile: String {
+        (manager?.protocolConfiguration as? NETunnelProviderProtocol)?
+            .providerConfiguration?["profile"] as? String ?? ""
+    }
+}

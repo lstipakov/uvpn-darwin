@@ -17,6 +17,7 @@ public struct TunnelClient: Sendable {
     /// A failed request: the host's text, cleaned.
     public struct Failure: Error, Equatable, CustomStringConvertible {
         public var description: String
+        public init(description: String) { self.description = description }
     }
 
     public struct LogLines: Equatable, Sendable {
