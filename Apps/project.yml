@@ -1,17 +1,18 @@
 # SPDX-License-Identifier: MPL-2.0
 #
-# The iOS and macOS apps and their packet tunnels, for XcodeGen:
-#   xcodegen --spec Apps/project.yml      (scripts/mac-bootstrap.sh apps)
-# Everything but the screens' shell and the extensions' principal class
-# comes from the package at the top (docs/UVPNKIT.md).  Info.plists and
-# entitlements are generated into Apps/Generated.
+# The iOS and macOS apps and their packet tunnels, for XcodeGen, of the
+# flavour scripts/build-apps.sh names in the environment: FLAVOUR_DIR,
+# FLAVOUR_PRODUCT, FLAVOUR_BUNDLE.  Everything but the screens' shell and
+# the extensions' principal class comes from the package at the top
+# (docs/UVPNKIT.md).  Info.plists and entitlements are generated into
+# Apps/Generated.
 #
 # Copyright (C) 2026 Clavenza Srl
 # Author: Antonio Quartulli <antonio@clavenza.it>
 
 name: uvpn
 options:
-  bundleIdPrefix: io.uvpn
+  bundleIdPrefix: ${FLAVOUR_BUNDLE}
   deploymentTarget:
     iOS: "18.0"
     macOS: "15.0"
@@ -30,13 +31,21 @@ packages:
 targetTemplates:
   App:
     type: application
-    sources: [App]
+    sources:
+      - App
+      # flavour.json and assets as resources, apple/ as sources
+      - path: ${FLAVOUR_DIR}
+        name: Flavour
+        excludes: ["src", "native", "*.sh"]
     dependencies:
       - package: UvpnKit
         product: UvpnUI
+      # the flavour's provider
+      - package: UvpnKit
+        product: UvpnManaged
     settings:
       base:
-        INFOPLIST_KEY_CFBundleDisplayName: uvpn
+        INFOPLIST_KEY_CFBundleDisplayName: ${FLAVOUR_PRODUCT}
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
   Tunnel:
     type: app-extension
@@ -53,12 +62,13 @@ targets:
       - target: uvpn-ios-tunnel
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.uvpn.ios
+        PRODUCT_BUNDLE_IDENTIFIER: ${FLAVOUR_BUNDLE}.ios
         TARGETED_DEVICE_FAMILY: "1,2"
     info:
       path: Generated/ios/Info.plist
       properties:
-        CFBundleDisplayName: uvpn
+        CFBundleDisplayName: ${FLAVOUR_PRODUCT}
+        UvpnAppGroup: group.${FLAVOUR_BUNDLE}
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIUserInterfaceStyle: Dark
@@ -67,18 +77,19 @@ targets:
       path: Generated/ios/app.entitlements
       properties:
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
-        com.apple.security.application-groups: [group.io.uvpn]
+        com.apple.security.application-groups: ["group.${FLAVOUR_BUNDLE}"]
 
   uvpn-ios-tunnel:
     templates: [Tunnel]
     platform: iOS
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.uvpn.ios.tunnel
+        PRODUCT_BUNDLE_IDENTIFIER: ${FLAVOUR_BUNDLE}.ios.tunnel
     info:
       path: Generated/ios/tunnel-Info.plist
       properties:
-        CFBundleDisplayName: uvpn
+        CFBundleDisplayName: ${FLAVOUR_PRODUCT}
+        UvpnAppGroup: group.${FLAVOUR_BUNDLE}
         NSExtension:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnel
@@ -86,7 +97,7 @@ targets:
       path: Generated/ios/tunnel.entitlements
       properties:
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
-        com.apple.security.application-groups: [group.io.uvpn]
+        com.apple.security.application-groups: ["group.${FLAVOUR_BUNDLE}"]
 
   uvpn-macos:
     templates: [App]
@@ -95,11 +106,12 @@ targets:
       - target: uvpn-macos-tunnel
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.uvpn.macos
+        PRODUCT_BUNDLE_IDENTIFIER: ${FLAVOUR_BUNDLE}.macos
     info:
       path: Generated/macos/Info.plist
       properties:
-        CFBundleDisplayName: uvpn
+        CFBundleDisplayName: ${FLAVOUR_PRODUCT}
+        UvpnAppGroup: group.${FLAVOUR_BUNDLE}
         LSApplicationCategoryType: public.app-category.utilities
         ITSAppUsesNonExemptEncryption: true
     entitlements:
@@ -108,18 +120,19 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.files.user-selected.read-only: true
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
-        com.apple.security.application-groups: [group.io.uvpn]
+        com.apple.security.application-groups: ["group.${FLAVOUR_BUNDLE}"]
 
   uvpn-macos-tunnel:
     templates: [Tunnel]
     platform: macOS
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.uvpn.macos.tunnel
+        PRODUCT_BUNDLE_IDENTIFIER: ${FLAVOUR_BUNDLE}.macos.tunnel
     info:
       path: Generated/macos/tunnel-Info.plist
       properties:
-        CFBundleDisplayName: uvpn
+        CFBundleDisplayName: ${FLAVOUR_PRODUCT}
+        UvpnAppGroup: group.${FLAVOUR_BUNDLE}
         NSExtension:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnel
@@ -130,4 +143,4 @@ targets:
         com.apple.security.network.client: true
         com.apple.security.network.server: true
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
-        com.apple.security.application-groups: [group.io.uvpn]
+        com.apple.security.application-groups: ["group.${FLAVOUR_BUNDLE}"]

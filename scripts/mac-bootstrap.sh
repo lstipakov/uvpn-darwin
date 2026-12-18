@@ -106,13 +106,7 @@ apps() {
     say "the apps, unsigned"
     [ -d "$build/engine/UvpnEngine.xcframework" ] ||
         die "no engine: scripts/mac-bootstrap.sh engine"
-    xcodegen --spec "$root/Apps/project.yml"
-    for t in "uvpn-ios:generic/platform=iOS Simulator" "uvpn-macos:platform=macOS"; do
-        xcodebuild -project "$root/Apps/uvpn.xcodeproj" -scheme "${t%%:*}" \
-            -destination "${t#*:}" -derivedDataPath "$build/apps" \
-            CODE_SIGNING_ALLOWED=NO -quiet build
-    done
-    say "ok: $build/apps/Build/Products"
+    "$root/scripts/build-apps.sh" "${FLAVOUR:-$root/flavour/uvpn}" "$build"
 }
 
 case $step in

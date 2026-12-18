@@ -10,8 +10,10 @@ import Foundation
 /// The profiles: one config file each, NAME.conf, in a directory the app
 /// and its packet tunnel both reach (the app group's container).
 public struct ProfileStore: Sendable {
-    /// The app group the apps and their tunnels share.
-    public static let appGroup = "group.io.uvpn"
+    /// The app group the app and its tunnel share: the flavour's, which
+    /// their Info.plists name.
+    public static let appGroup = Bundle.main.object(forInfoDictionaryKey: "UvpnAppGroup") as? String
+        ?? "group.io.uvpn"
 
     public let directory: URL
 
