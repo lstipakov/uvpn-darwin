@@ -111,7 +111,7 @@ targets:
       path: Generated/macos/Info.plist
       properties:
         CFBundleDisplayName: ${FLAVOUR_PRODUCT}
-        UvpnAppGroup: group.${FLAVOUR_BUNDLE}
+        UvpnAppGroup: $(TeamIdentifierPrefix)${FLAVOUR_BUNDLE}
         LSApplicationCategoryType: public.app-category.utilities
         ITSAppUsesNonExemptEncryption: true
     entitlements:
@@ -120,7 +120,7 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.files.user-selected.read-only: true
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
-        com.apple.security.application-groups: ["group.${FLAVOUR_BUNDLE}"]
+        com.apple.security.application-groups: ["$(TeamIdentifierPrefix)${FLAVOUR_BUNDLE}"]
 
   uvpn-macos-tunnel:
     templates: [Tunnel]
@@ -132,7 +132,7 @@ targets:
       path: Generated/macos/tunnel-Info.plist
       properties:
         CFBundleDisplayName: ${FLAVOUR_PRODUCT}
-        UvpnAppGroup: group.${FLAVOUR_BUNDLE}
+        UvpnAppGroup: $(TeamIdentifierPrefix)${FLAVOUR_BUNDLE}
         NSExtension:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnel
@@ -143,4 +143,4 @@ targets:
         com.apple.security.network.client: true
         com.apple.security.network.server: true
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
-        com.apple.security.application-groups: ["group.${FLAVOUR_BUNDLE}"]
+        com.apple.security.application-groups: ["$(TeamIdentifierPrefix)${FLAVOUR_BUNDLE}"]
