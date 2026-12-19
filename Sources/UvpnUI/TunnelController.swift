@@ -339,5 +339,9 @@ extension TunnelController: ManagedTunnel {
 
     public func forgetManaged() {
         try? ProfileStore.managed.remove(ProfileStore.managedName)
+        // the saved configuration would run it from Settings, without the app
+        guard let m = manager, activeManaged, m.isEnabled else { return }
+        m.isEnabled = false
+        Task { try? await m.saveToPreferences() }
     }
 }

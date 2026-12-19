@@ -38,7 +38,8 @@ public protocol ManagedTunnel: AnyObject {
     /// Start the managed tunnel with @profile, or replace the running one.
     func startManaged(_ profile: Data)
     func stopTunnel()
-    /// Drop the provider's stored profile: the account signed out.
+    /// Drop the provider's stored profile, and anything that could run it
+    /// without the app: the account signed out.
     func forgetManaged()
 }
 
@@ -111,7 +112,7 @@ public final class ProviderHost {
         if !r.log.isEmpty { log("provider says: \(r.log)") }
         send(r.text)
         act(r)
-        publish()
+        publish(accountSet: msg["op"] == "account-set")
     }
 
     /// Why the provider's @profile cannot run, or nil: as an imported
@@ -132,8 +133,6 @@ public final class ProviderHost {
             tunnel?.startManaged(profile)
         case .stop:
             stopTunnel()
-            // signed out, or removing: no profile of the account kept
-            if ["signed-out", "removing"].contains(phost.status(now: now)["account"]) { tunnel?.forgetManaged() }
         case .none:
             break
         }
@@ -216,8 +215,9 @@ public final class ProviderHost {
 
     // MARK: plumbing
 
-    /// The GUI's fields, kept as the session's.
-    private func publish() {
+    /// The GUI's fields, kept as the session's.  @accountSet: the provider
+    /// just set its account.
+    private func publish(accountSet: Bool = false) {
         var s: [String: String] = [:]
         for f in phost.status(now: now).fields { s[f.key] = f.value }
         s["state"] = switch phase.state {
@@ -228,6 +228,13 @@ public final class ProviderHost {
         }
         // this user's, by hand or managed: one user on these devices
         s["tunnel-owner"] = phase.state != .down || starting ? "self" : "none"
+        // no profile of the account kept, whatever the tunnel does; not
+        // on leaving "starting", signed out until the provider says
+        let was = status["account"]
+        if ["signed-out", "removing"].contains(s["account"]),
+           accountSet || s["account"] != was && ["signed-in", "signing-in", "removing"].contains(was) {
+            tunnel?.forgetManaged()
+        }
         if s != status { status = s }
     }
 

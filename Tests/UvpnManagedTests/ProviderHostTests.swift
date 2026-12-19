@@ -166,4 +166,33 @@ private func until(_ cond: () -> Bool) async -> Bool {
         #expect(tunnel.forgot == 1)
         #expect(host.status["account"] == "signed-out")
     }
+
+    @Test func aProviderLoggingFirstKeepsTheProfile() async {
+        #expect(await started())
+        provider.send(.request("log", id: "1", [("text", "starting")]))
+        provider.send(.request("account-set", id: "2", [("state", "signed-in")]))
+        #expect(await until { host.status["account"] == "signed-in" })
+        #expect(tunnel.forgot == 0)
+    }
+
+    @Test func revokedWhileTheAppWasClosed() async {
+        #expect(await started())
+        provider.send(.request("log", id: "1", [("text", "starting")]))
+        provider.send(.request("account-set", id: "2", [("state", "signed-out"), ("error", "revoked")]))
+        #expect(await until { tunnel.forgot == 1 })
+    }
+
+    @Test func aRevokedSessionForgetsTheProfileWithTheTunnelDown() async {
+        #expect(await started())
+        provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
+        provider.send(.request("tunnel-up", id: "2", body: profile))
+        #expect(await until { tunnel.started.count == 1 })
+        set(TunnelPhase(.up, managed: true))
+        host.press("disconnect")
+        set(.down)
+        #expect(tunnel.forgot == 0)
+        provider.send(.request("account-set", id: "3", [("state", "signed-out"), ("error", "revoked")]))
+        #expect(await until { host.status["account"] == "signed-out" })
+        #expect(tunnel.forgot == 1)
+    }
 }
