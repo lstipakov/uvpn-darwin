@@ -26,7 +26,7 @@ struct ConnectionView: View {
                         .font(Theme.small).foregroundStyle(Theme.dim)
                 }
                 .padding([.horizontal, .top], 12)
-                TrafficGraph(history: traffic.history).frame(height: 90).padding(12)
+                TrafficGraph(history: traffic.history).frame(height: Theme.graph).padding(12)
             }
             if !status.peers.isEmpty { PeersCard(peers: status.peers, rates: traffic.peers) }
         }

@@ -11,6 +11,9 @@
 
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#endif
 import UvpnManaged
 import UvpnNet
 
@@ -20,6 +23,13 @@ public struct MainView: View {
     var flavour: Flavour
     @State private var importing = false
     @State private var showingLog = false
+    /// The screen's height, which a Mac's window takes
+    @State private var height: CGFloat = 0
+    #if os(macOS)
+    /// What the content measured, and the window it is in: [room]'s
+    @State private var measured: CGFloat = 0
+    @State private var window: NSWindow?
+    #endif
     @State private var answer = ""
     @State private var signIn: (url: URL, peer: String)?
     @Environment(\.openURL) private var openURL
@@ -40,6 +50,16 @@ public struct MainView: View {
         }
     }
 
+    #if os(macOS)
+    /// The most the window takes: the height of its own screen, less its
+    /// title bar; content taller than that scrolls in it
+    private var room: CGFloat {
+        guard let screen = window?.screen ?? NSScreen.main else { return .greatestFiniteMagnitude }
+        let bar = window.map { $0.frame.height - $0.contentLayoutRect.height } ?? 28
+        return screen.visibleFrame.height - bar
+    }
+    #endif
+
     public var body: some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -50,10 +70,10 @@ public struct MainView: View {
                 }
                 Button("Show log") { showingLog = true }
                     .buttonStyle(LinkButtonStyle(color: Theme.dim))
-                    .padding(.vertical, 24)
+                    .padding(.vertical, Theme.logRoom)
             }
             .padding(.horizontal, 24)
-            .padding(.top, 40)
+            .padding(.top, Theme.top)
             .alert("Sign in on \(signIn?.url.host() ?? "")?",
                    isPresented: Binding(get: { signIn != nil }, set: { if !$0 { signIn = nil } }),
                    presenting: signIn) { s in
@@ -64,7 +84,26 @@ public struct MainView: View {
             }
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
+            #if os(macOS)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                measured = $0
+                height = min($0, room)
+            }
+            #endif
         }
+        #if os(macOS)
+        // the window as tall as the screen in it (the app's
+        // .windowResizability(.contentSize)), as wide as the user makes it;
+        // a display too short for it keeps the scrolling
+        .frame(minWidth: 380, maxWidth: .infinity)
+        .frame(height: height > 0 ? height : nil)
+        .background(WindowReader { window = $0 })
+        .onChange(of: window) { if measured > 0 { height = min(measured, room) } }
+        // moved to another display: its height again
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)) { n in
+            if let window, n.object as? NSWindow === window, measured > 0 { height = min(measured, room) }
+        }
+        #endif
         .background(Theme.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .tint(Theme.accent)
@@ -125,7 +164,7 @@ public struct MainView: View {
                 EmptyView()
             }
         }
-        .padding(.top, 28)
+        .padding(.top, Theme.session)
     }
 
     private var challengeShown: Binding<Bool> {
@@ -200,3 +239,28 @@ struct Busy: View {
         }
     }
 }
+
+#if os(macOS)
+/// Tells the window a view is in, once it is in one
+private struct WindowReader: NSViewRepresentable {
+    var found: @MainActor (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView { Probe(found) }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Probe: NSView {
+        let found: @MainActor (NSWindow?) -> Void
+        init(_ found: @escaping @MainActor (NSWindow?) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let w = window
+            // not while SwiftUI lays out: its state, after
+            DispatchQueue.main.async { self.found(w) }
+        }
+    }
+}
+#endif

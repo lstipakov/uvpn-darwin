@@ -22,7 +22,7 @@ struct OrbView: View {
                 draw(&ctx, size: size, t: tl.date.timeIntervalSinceReferenceDate)
             }
         }
-        .frame(width: 140, height: 140)
+        .frame(width: Theme.orb, height: Theme.orb)
         .accessibilityHidden(true)
     }
 
