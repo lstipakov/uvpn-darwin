@@ -214,6 +214,18 @@ public final class ProviderHost {
         publish()
     }
 
+    /// The account's organisation as the system shows it, in the server's
+    /// place: no control, format (bidi) or unassigned characters, short.
+    public var serverLabel: String { Self.label(status["account-org"]) }
+
+    static func label(_ text: String?) -> String {
+        let bad: Set<Unicode.GeneralCategory> = [.control, .format, .lineSeparator, .paragraphSeparator,
+                                                 .surrogate, .privateUse, .unassigned]
+        let kept = (text ?? "").unicodeScalars.filter { !bad.contains($0.properties.generalCategory) }
+        let s = String(String.UnicodeScalarView(kept).prefix(64)).trimmingCharacters(in: .whitespaces)
+        return s.isEmpty ? "managed" : s
+    }
+
     /// The tunnel as phost sees it: one on its way down is down, owned.
     private var phostTunnel: Phost.Tunnel {
         let state: Phost.State = switch phase.state {

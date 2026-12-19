@@ -183,6 +183,14 @@ private func until(_ cond: () -> Bool) async -> Bool {
         #expect(lines.all.count == ProviderHost.logPerMinute + 2)
     }
 
+    @Test func theOrganisationIsALabel() {
+        #expect(ProviderHost.label("Example") == "Example")
+        #expect(ProviderHost.label(nil) == "managed")
+        #expect(ProviderHost.label(" \u{202E}\u{7}\n ") == "managed")
+        #expect(ProviderHost.label("Ex\u{202E}ample\u{0}") == "Example")
+        #expect(ProviderHost.label(String(repeating: "é", count: 100)).count == 64)
+    }
+
     @Test func signOutForgetsTheProfile() async {
         #expect(await started())
         provider.send(.request("account-set", id: "1", [("state", "signed-in")]))

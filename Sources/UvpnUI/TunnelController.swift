@@ -98,7 +98,7 @@ public final class TunnelController {
         let m = manager ?? NETunnelProviderManager()
         let proto = NETunnelProviderProtocol()
         proto.providerBundleIdentifier = tunnelBundleID
-        proto.serverAddress = managed ? (host?.status["account-org"] ?? "managed") : name
+        proto.serverAddress = managed ? (host?.serverLabel ?? "managed") : name
         proto.providerConfiguration = ["profile": name, "managed": managed]
         m.protocolConfiguration = proto
         m.localizedDescription = "uvpn"
