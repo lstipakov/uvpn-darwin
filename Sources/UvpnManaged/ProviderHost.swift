@@ -104,7 +104,9 @@ public final class ProviderHost {
             return log("provider: a message of \(data.count) bytes dropped")
         }
         log("provider: \(Phost.summary(data))")
-        let profileError = msg["op"] == "tunnel-up" && !msg.body.isEmpty ? Self.check(msg.body) : nil
+        // phost reads `data`, not `msg`: a body is checked whatever the
+        // op looks like here ("tunnel-up\r" is written as tunnel-up)
+        let profileError = msg.body.isEmpty ? nil : Self.check(msg.body)
         let r = phost.request(data, tunnel: phostTunnel, profileError: profileError, now: now)
         if !r.log.isEmpty { log("provider says: \(r.log)") }
         send(r.text)

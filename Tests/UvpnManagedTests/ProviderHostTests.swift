@@ -146,6 +146,15 @@ private func until(_ cond: () -> Bool) async -> Bool {
         #expect(host.status["tunnel-text"] == "the profile must carry its credentials")
     }
 
+    @Test func aProfileIsCheckedWhateverItsOp() async {
+        #expect(await started())
+        provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
+        // phost reads it as tunnel-up
+        provider.send(Message([("op", "tunnel-up\r"), ("id", "2")], body: Data("remote a 1\nauth-user-pass\n".utf8)))
+        #expect(await until { provider.has { $0["id"] == "2" && $0["errno"] == "EINVAL" } })
+        #expect(tunnel.started.isEmpty)
+    }
+
     @Test func signOutForgetsTheProfile() async {
         #expect(await started())
         provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
