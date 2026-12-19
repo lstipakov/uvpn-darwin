@@ -218,6 +218,16 @@ private func until(_ cond: () -> Bool) async -> Bool {
         #expect(await until { tunnel.forgot == 1 })
     }
 
+    @Test func aRefusedAccountSetBeforeAnyForgets() async {
+        // still at phost's first signed-out: on the safe side
+        #expect(await started())
+        provider.send(.request("log", id: "1", [("text", "starting")]))
+        provider.send(.request("account-set", id: "2", [("state", "bogus")]))
+        #expect(await until { provider.has { $0["id"] == "2" && $0["errno"] == "EINVAL" } })
+        #expect(host.status["account"] == "signed-out")
+        #expect(tunnel.forgot == 1)
+    }
+
     @Test func aRevokedSessionForgetsTheProfileWithTheTunnelDown() async {
         #expect(await started())
         provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
