@@ -69,7 +69,9 @@ through the folder's `module.modulemap`, with the build settings of its
 `native.xcconfig` if there is one.  A managed macOS app may reach the
 network and its own Keychain group: its provider runs in it.
 `test/flavour` is a managed example, its provider a stub that signs in
-by itself and hands out the first of the app's profiles:
+by itself and hands out `test/flavour/stub.ovpn`, a profile of your own
+server carrying its credentials (not in git; without it the stub cannot
+connect):
 
     FLAVOUR=test/flavour scripts/mac-bootstrap.sh apps
 

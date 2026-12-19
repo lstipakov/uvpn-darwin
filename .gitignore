@@ -2,6 +2,8 @@
 /build/
 /.build/
 /.swiftpm/
+# the example flavour's profile: the developer's own server
+/test/flavour/stub.ovpn
 # XcodeGen's, from Apps/project.yml
 /Apps/Generated/
 /Apps/*.xcodeproj/

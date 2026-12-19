@@ -7,8 +7,8 @@
 // It talks to no controller.  Sign in succeeds a moment later, and
 // connects: signed in is connected.  Connect after the user's Disconnect
 // sends the profile again; nothing else does: a tunnel that went down
-// stays down.  Its pretend controller hands out the first of the app's
-// own profiles.  The session (signed in, enrolled) survives a restart of
+// stays down.  Its pretend controller hands out stub.ovpn, a profile the
+// developer puts in the flavour's folder.  The session (signed in, enrolled) survives a restart of
 // the app; a real provider keeps its tokens in the keychain.
 //
 // Copyright (C) 2026 Clavenza Srl
@@ -99,9 +99,10 @@ final class StubProvider: NSObject, Provider {
     }
 
     private func tunnelUp() {
-        let store = ProfileStore.shared
-        guard let name = store.names().first, let profile = try? Data(contentsOf: store.url(name)) else {
-            return log("the pretend controller has no profile yet")
+        // managed mode imports none: the developer's, built in
+        guard let url = Bundle.main.url(forResource: "stub", withExtension: "ovpn"),
+              let profile = try? Data(contentsOf: url) else {
+            return log("no profile: put one as stub.ovpn in the flavour's folder (docs/MAC.md)")
         }
         send(.request("tunnel-up", id: id(), body: profile))
     }
