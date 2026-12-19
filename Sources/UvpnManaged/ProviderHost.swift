@@ -63,6 +63,8 @@ public final class ProviderHost {
     /// the host stopped it: down is no failure
     private var stopping = false
     private var lastEvent = Data()
+    /// the provider's lines logged in this minute, and those dropped
+    private var logWindow = (start: UInt64(0), lines: 0, dropped: 0)
     private var ticking: Task<Void, Never>?
 
     public init(provider: any Provider, tunnel: any ManagedTunnel, log: @escaping (String) -> Void) {
@@ -105,14 +107,14 @@ public final class ProviderHost {
     func request(_ msg: Message) {
         let data = msg.data
         guard data.count <= Message.providerMax else {
-            return log("provider: a message of \(data.count) bytes dropped")
+            return providerLog("provider: a message of \(data.count) bytes dropped")
         }
-        log("provider: \(Phost.summary(data))")
+        providerLog("provider: \(Phost.summary(data))")
         // phost reads `data`, not `msg`: a body is checked whatever the
         // op looks like here ("tunnel-up\r" is written as tunnel-up)
         let profileError = msg.body.isEmpty ? nil : Self.check(msg.body)
         let r = phost.request(data, tunnel: phostTunnel, profileError: profileError, now: now)
-        if !r.log.isEmpty { log("provider says: \(r.log)") }
+        if !r.log.isEmpty { providerLog("provider says: \(r.log)") }
         send(r.text)
         act(r)
         publish(accountSet: msg["op"] == "account-set")
@@ -246,6 +248,21 @@ public final class ProviderHost {
             tunnel?.forgetManaged()
         }
         if s != status { status = s }
+    }
+
+    /// The provider's lines a minute: the log is shared with the tunnel's.
+    static let logPerMinute = 60
+
+    /// A line the provider caused, within its budget.
+    private func providerLog(_ line: String) {
+        let t = now
+        if t - logWindow.start >= 60_000 {
+            if logWindow.dropped > 0 { log("provider: \(logWindow.dropped) lines not logged") }
+            logWindow = (t, 0, 0)
+        }
+        guard logWindow.lines < Self.logPerMinute else { return logWindow.dropped += 1 }
+        logWindow.lines += 1
+        log(line)
     }
 
     private var now: UInt64 { max(1, UInt64(ProcessInfo.processInfo.systemUptime * 1000)) }

@@ -171,6 +171,18 @@ private func until(_ cond: () -> Bool) async -> Bool {
         #expect(tunnel.started.isEmpty)
     }
 
+    @Test func theProvidersLinesAreBounded() async {
+        final class Lines { var all: [String] = [] }
+        let lines = Lines()
+        let host = ProviderHost(provider: provider, tunnel: tunnel, log: { lines.all.append($0) })
+        host.start()
+        #expect(await until { provider.link.withLock { $0 } != nil })
+        for i in 0..<500 { provider.send(.request("log", id: "\(i)", [("text", "line \(i)")])) }
+        #expect(await until { provider.has { $0["id"] == "499" } })
+        // and the host's own: started, the first tunnel event
+        #expect(lines.all.count == ProviderHost.logPerMinute + 2)
+    }
+
     @Test func signOutForgetsTheProfile() async {
         #expect(await started())
         provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
