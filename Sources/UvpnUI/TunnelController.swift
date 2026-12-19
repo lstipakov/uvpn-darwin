@@ -42,6 +42,8 @@ public final class TunnelController {
     private var lastVPN = NEVPNStatus.invalid
     /// a replace of the managed tunnel: started once the old one is down
     private var replacing = false
+    /// the managed start on its way, if any
+    private var managedStart = ManagedStart()
 
     /// @tunnelBundleID: the packet tunnel extension's bundle identifier.
     public init(tunnelBundleID: String, store: ProfileStore = .shared) {
@@ -90,8 +92,9 @@ public final class TunnelController {
         await poll()
     }
 
-    /// Start the tunnel with profile @name, of the managed store if @managed.
-    private func start(_ name: String, managed: Bool) async throws {
+    /// Start the tunnel with profile @name, of the managed store if
+    /// @managed; managed start @generation, unless it ended meanwhile.
+    private func start(_ name: String, managed: Bool, generation: Int? = nil) async throws {
         let m = manager ?? NETunnelProviderManager()
         let proto = NETunnelProviderProtocol()
         proto.providerBundleIdentifier = tunnelBundleID
@@ -104,6 +107,15 @@ public final class TunnelController {
         // a saved manager is usable only once loaded again
         try await m.loadFromPreferences()
         manager = m
+        if let generation, !managedStart.issue(generation) {
+            // signed out meanwhile: the configuration just saved must not
+            // run from Settings
+            if !ProfileStore.managed.names().contains(name), m.isEnabled {
+                m.isEnabled = false
+                try? await m.saveToPreferences()
+            }
+            return
+        }
         try m.connection.startVPNTunnel(options: ["profile": name as NSString,
                                                   "managed": NSNumber(value: managed)])
     }
@@ -240,11 +252,18 @@ public final class TunnelController {
         if replacing && (vpn == .disconnected || vpn == .invalid) {
             replacing = false
             failure = nil
+            let g = managedStart.generation
             do {
-                try await start(ProfileStore.managedName, managed: true)
+                try await start(ProfileStore.managedName, managed: true, generation: g)
             } catch {
-                failure = error.localizedDescription
+                if managedStart.current(g) {
+                    managedStart.cancel()
+                    failure = error.localizedDescription
+                }
             }
+        }
+        if managedStart.issued, [.connecting, .reasserting, .connected].contains(manager?.connection.status ?? .invalid) {
+            managedStart.ran()
         }
         host?.tunnelChanged(phase, failure: failure)
         var s = SessionStatus()
@@ -302,31 +321,45 @@ public final class TunnelController {
 // The managed tunnel, as the provider's host drives it
 extension TunnelController: ManagedTunnel {
     public var phase: TunnelPhase {
-        // a replace goes on: its stop is no Disconnect
-        if replacing { return TunnelPhase(.connecting, managed: true) }
-        let state: TunnelPhase.State = switch manager?.connection.status ?? .invalid {
+        // a start or a replace goes on: a stop must reach it, and the old
+        // tunnel's down is no Disconnect
+        if replacing || managedStart.wanted { return TunnelPhase(.connecting, managed: true) }
+        let state = systemState
+        return TunnelPhase(state, managed: state != .down && activeManaged)
+    }
+
+    /// The tunnel as NetworkExtension has it.
+    private var systemState: TunnelPhase.State {
+        switch manager?.connection.status ?? .invalid {
         case .connecting, .reasserting: .connecting
         case .connected: .up
         case .disconnecting: .disconnecting
         default: .down
         }
-        return TunnelPhase(state, managed: state != .down && activeManaged)
     }
 
     public func startManaged(_ profile: Data) {
+        // one issued but not yet seen running is replaced, not started over
+        let running = systemState != .down || managedStart.issued
+        let g = managedStart.begin()
         Task {
+            // stopped before it ran
+            guard managedStart.current(g) else { return }
             do {
                 try ProfileStore.managed.add(ProfileStore.managedName, text: profile, replacing: true)
                 // until uvpn can reload a running tunnel, a replace is a
                 // stop, then a start
-                if phase.state != .down {
+                if running {
                     replacing = true
                     manager?.connection.stopVPNTunnel()
                 } else {
-                    try await start(ProfileStore.managedName, managed: true)
+                    try await start(ProfileStore.managedName, managed: true, generation: g)
                 }
                 await poll()
             } catch {
+                // stopped meanwhile: no failure
+                guard managedStart.current(g) else { return }
+                managedStart.cancel()
                 host?.tunnelChanged(phase, failure: error.localizedDescription)
             }
         }
@@ -334,6 +367,7 @@ extension TunnelController: ManagedTunnel {
 
     public func stopTunnel() {
         replacing = false
+        managedStart.cancel()
         manager?.connection.stopVPNTunnel()
     }
 

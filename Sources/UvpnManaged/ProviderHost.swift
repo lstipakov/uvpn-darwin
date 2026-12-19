@@ -34,9 +34,12 @@ public struct TunnelPhase: Equatable, Sendable {
 /// (ProviderHost.tunnelChanged), a start's failure included.
 @MainActor
 public protocol ManagedTunnel: AnyObject {
+    /// Connecting and managed from startManaged until the start runs,
+    /// fails or is stopped: a stop must reach a start on its way.
     var phase: TunnelPhase { get }
     /// Start the managed tunnel with @profile, or replace the running one.
     func startManaged(_ profile: Data)
+    /// Stop it, and any start on its way.
     func stopTunnel()
     /// Drop the provider's stored profile, and anything that could run it
     /// without the app: the account signed out.
