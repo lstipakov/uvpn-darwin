@@ -35,14 +35,40 @@ public struct ManagedStart: Sendable {
     /// @g is still the start wanted.
     public func current(_ g: Int) -> Bool { wanted && g == generation }
 
-    /// Start @g is to be handed to the system: false if it is no longer
-    /// current, and then it must not be.
-    public mutating func issue(_ g: Int) -> Bool {
+    /// How long an issued start may show nothing before its down is a
+    /// failure: it may be refused before the system says connecting.
+    public static let grace = 3.0
+
+    private var issuedAt = 0.0
+    /// the system took it: connecting, or on its way down
+    private var taken = false
+
+    public enum Outcome: Equatable, Sendable { case pending, running, failed }
+
+    /// Start @g is to be handed to the system at @t (seconds, monotonic):
+    /// false if it is no longer current, and then it must not be.
+    public mutating func issue(_ g: Int, at t: Double) -> Bool {
         guard current(g) else { return false }
-        issued = true
+        (issued, issuedAt, taken) = (true, t, false)
         return true
     }
 
-    /// The system runs it: no longer a start.
-    public mutating func ran() { (wanted, issued) = (false, false) }
+    /// The system's state @s at @t: what became of the issued start.  A
+    /// down after it was taken, or a grace after it was issued, is its
+    /// failure, whatever was sampled in between.
+    public mutating func observe(_ s: TunnelPhase.State, at t: Double) -> Outcome {
+        guard wanted && issued else { return .pending }
+        switch s {
+        case .up:
+            (wanted, issued) = (false, false)
+            return .running
+        case .connecting, .disconnecting:
+            taken = true
+            return .pending
+        case .down:
+            guard taken || t - issuedAt >= Self.grace else { return .pending }
+            (wanted, issued) = (false, false)
+            return .failed
+        }
+    }
 }

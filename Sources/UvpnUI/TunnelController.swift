@@ -107,7 +107,7 @@ public final class TunnelController {
         // a saved manager is usable only once loaded again
         try await m.loadFromPreferences()
         manager = m
-        if let generation, !managedStart.issue(generation) {
+        if let generation, !managedStart.issue(generation, at: ProcessInfo.processInfo.systemUptime) {
             // signed out meanwhile: the configuration just saved must not
             // run from Settings
             if !ProfileStore.managed.names().contains(name), m.isEnabled {
@@ -262,8 +262,9 @@ public final class TunnelController {
                 }
             }
         }
-        if managedStart.issued, [.connecting, .reasserting, .connected].contains(manager?.connection.status ?? .invalid) {
-            managedStart.ran()
+        // a start refused between two polls: never seen connecting
+        if managedStart.observe(systemState, at: ProcessInfo.processInfo.systemUptime) == .failed, failure == nil {
+            failure = await lastError() ?? "the tunnel did not start"
         }
         host?.tunnelChanged(phase, failure: failure)
         var s = SessionStatus()
