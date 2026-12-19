@@ -44,6 +44,15 @@ public enum Theme {
     static let labelFont = Font.system(size: 11, weight: .bold)
     static let mono = Font.system(size: 12, design: .monospaced)
 
+    /// How changes move, as on Windows (its gui/motion.h): a number rolls
+    /// to a new value, the session fades in, the window's height waits for
+    /// what it shows to hold still, then goes there in one move.  None with
+    /// Reduce Motion.
+    static let roll: Double = 0.4
+    static let fade: Double = 0.3
+    static let settle: Duration = .milliseconds(200)
+    static let resize: Duration = .milliseconds(200)
+
     /// Sizes: a Mac's small window holds the connected screen with one
     /// server unscrolled; a phone's screen has the room
     #if os(macOS)

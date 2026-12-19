@@ -11,6 +11,7 @@ import UvpnNet
 struct ConnectionView: View {
     var status: SessionStatus
     var traffic: Traffic
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 12) {
@@ -37,6 +38,8 @@ struct ConnectionView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Label11(text: label)
                 Text(Format.rate(rate)).font(Theme.heading).foregroundStyle(colour).padding(.top, 6)
+                    .contentTransition(.numericText(value: rate))
+                    .animation(reduceMotion ? nil : .easeOut(duration: Theme.roll), value: rate)
                 Text(Format.bytes(total)).font(Theme.small).foregroundStyle(Theme.dim).padding(.top, 2)
             }
             .padding(12)
@@ -49,14 +52,54 @@ struct ConnectionView: View {
 /// The session's rates, received and sent, over the last 60 seconds.
 struct TrafficGraph: View {
     var history: [Traffic.Rate]
+    /// When the last sample came: the graph scrolls on from it, a sample's
+    /// width a second, as on Windows, so it never jumps
+    @State private var sampled = Date.distantPast
+    /// While a new sample comes in: the timeline runs only then
+    @State private var moving = false
+    /// The sample the last one pushed out of the history: drawn past the
+    /// left edge as it goes, so the line reaches that edge throughout
+    @State private var gone: Traffic.Rate?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        // still while the window is not in front, and once the sample is in
+        TimelineView(.animation(minimumInterval: 1.0 / 30,
+                                paused: reduceMotion || !moving || scenePhase != .active)) { tl in
+            graph(phase: phase(at: tl.date))
+        }
+        .clipped()
+        .onChange(of: history) { old, new in
+            gone = old.count == Traffic.historyLength ? old.first : nil
+            sampled = .now
+            moving = !reduceMotion
+        }
+        .task(id: sampled) {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { moving = false }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// 0..1 of a sample's width since the last: a sample comes in from
+    /// past the right edge and reaches it in a second, where it rests (1:
+    /// the graph as it stands) until the next, however late
+    private func phase(at now: Date) -> CGFloat {
+        let t = now.timeIntervalSince(sampled)
+        return reduceMotion || !moving || t < 0 ? 1 : CGFloat(min(t, 1))
+    }
+
+    private func graph(phase: CGFloat) -> some View {
         Canvas { ctx, size in
             let top = max(history.map { max($0.rx, $0.tx) }.max() ?? 0, 1)
+            // the one gone first, a step before the oldest
+            let drawn = (phase < 1 ? gone.map { [$0] } ?? [] : []) + history
+            let first = Traffic.historyLength - history.count - (drawn.count - history.count)
             func line(_ v: KeyPath<Traffic.Rate, Double>) -> Path {
                 Path { p in
-                    for (i, r) in history.enumerated() {
-                        let x = size.width * CGFloat(i + Traffic.historyLength - history.count)
+                    for (i, r) in drawn.enumerated() {
+                        let x = size.width * (CGFloat(i + first) + 1 - phase)
                             / CGFloat(Traffic.historyLength - 1)
                         let y = size.height * (1 - CGFloat(r[keyPath: v] / top))
                         if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
@@ -66,7 +109,6 @@ struct TrafficGraph: View {
             ctx.stroke(line(\.rx), with: .color(Theme.download), lineWidth: 1.5)
             ctx.stroke(line(\.tx), with: .color(Theme.upload), lineWidth: 1.5)
         }
-        .accessibilityHidden(true)
     }
 }
 
@@ -74,6 +116,7 @@ struct PeersCard: View {
     var peers: [PeerStatus]
     var rates: [String: Traffic.Rate]
     @State private var open: Set<String> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let up = peers.filter { $0.state == "up" }.count
@@ -85,6 +128,8 @@ struct PeersCard: View {
                     row(p)
                 }
             }
+            // rows that change places slide
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: peers.map(\.name))
         }
     }
 
@@ -107,13 +152,16 @@ struct PeersCard: View {
                     if p.state == "up", let r = rates[p.name] {
                         VStack(alignment: .trailing, spacing: 2) {
                             Text("↓ \(Format.rate(r.rx))").foregroundStyle(Theme.download)
+                                .contentTransition(.numericText(value: r.rx))
                             Text("↑ \(Format.rate(r.tx))").foregroundStyle(Theme.upload)
+                                .contentTransition(.numericText(value: r.tx))
                         }
                     } else {
                         Text(stateText(p)).foregroundStyle(Theme.dim)
                     }
                 }
                 .font(Theme.small.monospacedDigit()).lineLimit(1).fixedSize()
+                .animation(reduceMotion ? nil : .easeOut(duration: Theme.roll), value: rates[p.name])
             }
             if isOpen(p) { details(p).padding(.leading, 18) }
         }
