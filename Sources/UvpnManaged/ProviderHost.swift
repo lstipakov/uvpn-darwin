@@ -170,7 +170,14 @@ public final class ProviderHost {
     /// failed; nil if it went down as asked (by the host, or the user
     /// elsewhere: Settings, Control Center).
     public func tunnelChanged(_ p: TunnelPhase, failure: String? = nil) {
-        guard p != phase || failure != nil else { return }
+        guard p != phase || failure != nil else {
+            // a stop of one not seen up yet: down is no change, and done
+            if p.state == .down && stopping {
+                stopping = false
+                publish()
+            }
+            return
+        }
         let was = phase
         phase = p
         if p.state == .down {

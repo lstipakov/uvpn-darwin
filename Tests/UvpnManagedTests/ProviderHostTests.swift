@@ -123,6 +123,22 @@ private func until(_ cond: () -> Bool) async -> Bool {
         #expect(await until { provider.has { $0["id"] == "3" && $0["errno"] == "EPERM" } })
     }
 
+    @Test func aStopBeforeTheTunnelIsSeenEnds() async {
+        #expect(await started())
+        provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
+        provider.send(.request("tunnel-up", id: "2", body: profile))
+        #expect(await until { tunnel.started.count == 1 })
+        // connecting, before the host is told
+        tunnel.phase = TunnelPhase(.connecting, managed: true)
+        host.press("disconnect")
+        #expect(tunnel.stops == 1)
+        set(.down)
+        #expect(host.status["state"] == "disconnected")
+        // later, from Settings: not taken for a stop going on
+        set(TunnelPhase(.up, managed: true))
+        #expect(host.status["state"] == "connected")
+    }
+
     @Test func failureIsShown() async {
         #expect(await started())
         provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
