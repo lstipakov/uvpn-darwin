@@ -232,3 +232,97 @@ private func until(_ cond: () -> Bool) async -> Bool {
         #expect(tunnel.forgot == 1)
     }
 }
+
+/// The app's tunnel, answering when told: a start waits for saved(), the
+/// system's state for report().
+@MainActor
+final class LateTunnel: ManagedTunnel {
+    weak var host: ProviderHost?
+    var system = TunnelPhase.State.down
+    var start = ManagedStart()
+    var saving: [(Int, Data)] = []
+    var issued: [Data] = []
+    var stops = 0
+
+    var phase: TunnelPhase {
+        start.wanted ? TunnelPhase(.connecting, managed: true) : TunnelPhase(system, managed: system != .down)
+    }
+
+    func startManaged(_ profile: Data) { saving.append((start.begin(), profile)) }
+
+    func stopTunnel() {
+        stops += 1
+        start.cancel()
+    }
+
+    func forgetManaged() {}
+
+    /// The configuration is saved: the starts on their way go on.
+    func saved() {
+        for (g, p) in saving where start.issue(g, at: 0) { issued.append(p) }
+        saving = []
+        report(at: 0)
+    }
+
+    /// A poll at @t, the system @s: the host is told.
+    func report(_ s: TunnelPhase.State? = nil, at t: Double) {
+        if let s { system = s }
+        let failure = start.observe(system, at: t) == .failed ? "refused" : nil
+        host?.tunnelChanged(phase, failure: failure)
+    }
+}
+
+@MainActor
+@Suite struct LateStarts {
+    let provider = Recorder()
+    let tunnel = LateTunnel()
+    let host: ProviderHost
+    let profile = Data("client\nremote vpn.example.com 1194\n".utf8)
+
+    init() {
+        host = ProviderHost(provider: provider, tunnel: tunnel, log: { _ in })
+        tunnel.host = host
+    }
+
+    private func signedIn() async -> Bool {
+        host.start()
+        guard await until({ provider.link.withLock { $0 } != nil }) else { return false }
+        provider.send(.request("account-set", id: "1", [("state", "signed-in")]))
+        return await until { host.status["account"] == "signed-in" }
+    }
+
+    @Test func aStopReachesAStartStillSaving() async {
+        #expect(await signedIn())
+        provider.send(.request("tunnel-up", id: "2", body: profile))
+        #expect(await until { tunnel.saving.count == 1 })
+        host.press("disconnect")
+        #expect(tunnel.stops == 1)
+        tunnel.saved()
+        #expect(tunnel.issued.isEmpty)
+        #expect(host.status["state"] == "disconnected")
+    }
+
+    @Test func twoTunnelUpsStartOnce() async {
+        let other = Data("client\nremote other.example.com 1194\n".utf8)
+        #expect(await signedIn())
+        provider.send(.request("tunnel-up", id: "2", body: profile))
+        provider.send(.request("tunnel-up", id: "3", body: other))
+        #expect(await until { tunnel.saving.count == 2 })
+        tunnel.saved()
+        #expect(tunnel.issued == [other])
+    }
+
+    @Test func aStartRefusedUnseenFails() async {
+        #expect(await signedIn())
+        provider.send(.request("tunnel-up", id: "2", body: profile))
+        #expect(await until { tunnel.saving.count == 1 })
+        tunnel.saved()
+        // never seen connecting by the polls
+        tunnel.report(.down, at: 1)
+        #expect(host.status["state"] == "connecting")
+        tunnel.report(.down, at: ManagedStart.grace)
+        #expect(host.status["state"] == "disconnected")
+        #expect(host.status["tunnel-reason"] == "error")
+        #expect(host.status["tunnel-text"] == "refused")
+    }
+}
