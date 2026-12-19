@@ -7,6 +7,9 @@
 // Author: Antonio Quartulli <antonio@clavenza.it>
 
 import Foundation
+#if os(macOS)
+import ServiceManagement
+#endif
 import SwiftUI
 import UvpnManaged
 import UvpnUI
@@ -42,8 +45,8 @@ final class AppModel {
     let flavour: Flavour
     // the packet tunnel is this app's, NAME.tunnel
     let controller = TunnelController(tunnelBundleID: Bundle.main.bundleIdentifier! + ".tunnel")
-    /// managed mode's
-    let host: ProviderHost?
+    /// managed mode's: the app's own, or the agent's (macOS)
+    let host: (any ManagedHost)?
 
     init() {
         flavour = Self.loadFlavour()
@@ -52,6 +55,13 @@ final class AppModel {
             host = nil
             return
         }
+        #if os(macOS)
+        if Agent.enabled, let app = Bundle.main.bundleIdentifier {
+            host = AgentClient(app: app) { [controller] line in controller.note(line) }
+            startAgent(app)
+            return
+        }
+        #endif
         guard let provider = flavourProvider() else {
             fatalError("flavour.json: apple.provider names no provider in the app")
         }
@@ -65,6 +75,34 @@ final class AppModel {
         controller.host = host
         self.host = host
     }
+
+    #if os(macOS)
+    /// The provider is the agent's: register the agent (a login
+    /// item the user sees, and may turn off), and give it the managed
+    /// tunnel's configuration to start.  Turned off, the agent is not
+    /// registered again; Login Items opens once for it.
+    private func startAgent(_ app: String) {
+        let agent = SMAppService.agent(plistName: Agent.plist(app: app))
+        do {
+            if agent.status == .notRegistered || agent.status == .notFound { try agent.register() }
+        } catch {
+            controller.note("agent: not registered: \(error.localizedDescription)")
+        }
+        switch agent.status {
+        case .enabled:
+            controller.note("agent: registered")
+        case .requiresApproval:
+            controller.note("agent: to be allowed in System Settings, Login Items")
+            if !UserDefaults.standard.bool(forKey: "agentApprovalAsked") {
+                UserDefaults.standard.set(true, forKey: "agentApprovalAsked")
+                SMAppService.openSystemSettingsLoginItems()
+            }
+        default:
+            controller.note("agent: not registered (\(agent.status.rawValue))")
+        }
+        Task { [controller] in await controller.prepareManaged() }
+    }
+    #endif
 
     /// The flavour.json the build put in: a flavour refused is the build's
     /// mistake.

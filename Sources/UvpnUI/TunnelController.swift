@@ -29,7 +29,9 @@ public final class TunnelController {
     /// A sign-in the user has not seen yet.
     public var prompt: AuthPrompt?
     public private(set) var log: [String] = []
-    /// Managed mode's host, told of each change of the tunnel.
+    /// Managed mode's host, told of each change of the tunnel: the app's
+    /// own.  nil with the macOS agent, which drives the managed tunnel
+    /// itself (SCTunnel).
     public weak var host: ProviderHost?
 
     public let store: ProfileStore
@@ -47,6 +49,9 @@ public final class TunnelController {
     /// a replace's profile, stored once the old tunnel is down: until
     /// then the stored one is the one running (runs())
     private var replacement: Data?
+    /// the configuration's one load: start() and prepareManaged() wait on
+    /// it alike
+    private var loading: Task<Void, Never>?
 
     /// @tunnelBundleID: the packet tunnel extension's bundle identifier.
     public init(tunnelBundleID: String, store: ProfileStore = .shared) {
@@ -102,18 +107,7 @@ public final class TunnelController {
     /// Start the tunnel with profile @name, of the managed store if
     /// @managed; managed start @generation, unless it ended meanwhile.
     private func start(_ name: String, managed: Bool, generation: Int? = nil) async throws {
-        let m = manager ?? NETunnelProviderManager()
-        let proto = NETunnelProviderProtocol()
-        proto.providerBundleIdentifier = tunnelBundleID
-        proto.serverAddress = managed ? (host?.serverLabel ?? "managed") : name
-        proto.providerConfiguration = ["profile": name, "managed": managed]
-        m.protocolConfiguration = proto
-        m.localizedDescription = "uvpn"
-        m.isEnabled = true
-        try await m.saveToPreferences()
-        // a saved manager is usable only once loaded again
-        try await m.loadFromPreferences()
-        manager = m
+        let m = try await configure(name, managed: managed)
         if let generation {
             switch managedStart.saved(generation, at: ProcessInfo.processInfo.systemUptime,
                                       profileKept: ProfileStore.managed.names().contains(name),
@@ -128,6 +122,38 @@ public final class TunnelController {
         }
         try m.connection.startVPNTunnel(options: ["profile": name as NSString,
                                                   "managed": NSNumber(value: managed)])
+    }
+
+    #if os(macOS)
+    /// For the agent (SCTunnel), which starts the tunnel but cannot make
+    /// its configuration: the managed one, saved unless it is, enabled
+    /// (another VPN app's may have disabled it).
+    public func prepareManaged() async {
+        await load()
+        if let m = manager, activeManaged, m.isEnabled { return }
+        do {
+            _ = try await configure(ProfileStore.managedName, managed: true)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+    #endif
+
+    /// The configuration of profile @name, enabled, saved and loaded again.
+    private func configure(_ name: String, managed: Bool) async throws -> NETunnelProviderManager {
+        let m = manager ?? NETunnelProviderManager()
+        let proto = NETunnelProviderProtocol()
+        proto.providerBundleIdentifier = tunnelBundleID
+        proto.serverAddress = managed ? (host?.serverLabel ?? "managed") : name
+        proto.providerConfiguration = ["profile": name, "managed": managed]
+        m.protocolConfiguration = proto
+        m.localizedDescription = "uvpn"
+        m.isEnabled = true
+        try await m.saveToPreferences()
+        // a saved manager is usable only once loaded again
+        try await m.loadFromPreferences()
+        manager = m
+        return m
     }
 
     public func disconnect() async {
@@ -224,13 +250,21 @@ public final class TunnelController {
     // MARK: polling
 
     private func load() async {
-        do {
-            let all = try await NETunnelProviderManager.loadAllFromPreferences()
-            manager = all.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?
-                .providerBundleIdentifier == tunnelBundleID } ?? all.first
-        } catch {
-            self.error = error.localizedDescription
+        if loading == nil {
+            loading = Task {
+                do {
+                    let all = try await NETunnelProviderManager.loadAllFromPreferences()
+                    let found = all.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?
+                        .providerBundleIdentifier == tunnelBundleID } ?? all.first
+                    // one saved meanwhile (configure) is not lost to an
+                    // older answer
+                    if let found { manager = found }
+                } catch {
+                    self.error = error.localizedDescription
+                }
+            }
         }
+        await loading?.value
     }
 
     private var client: TunnelClient? {

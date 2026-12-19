@@ -19,7 +19,7 @@ import UvpnNet
 
 public struct MainView: View {
     @Bindable var controller: TunnelController
-    var host: ProviderHost?
+    var host: (any ManagedHost)?
     var flavour: Flavour
     @State private var importing = false
     @State private var showingLog = false
@@ -42,7 +42,7 @@ public struct MainView: View {
     #endif
 
     /// @host: managed mode's, with its @flavour.
-    public init(controller: TunnelController, host: ProviderHost? = nil, flavour: Flavour = .uvpn) {
+    public init(controller: TunnelController, host: (any ManagedHost)? = nil, flavour: Flavour = .uvpn) {
         (self.controller, self.host, self.flavour) = (controller, host, flavour)
     }
 

@@ -67,13 +67,72 @@ names a folder of the flavour's C code: built into a static library
 with the engine's OpenSSL (its headers included), imported in Swift
 through the folder's `module.modulemap`, with the build settings of its
 `native.xcconfig` if there is one.  A managed macOS app may reach the
-network and its own Keychain group: its provider runs in it.
+network and its own Keychain group: its provider runs in it.  What a
+provider may count on, wherever it runs, is docs/PROVIDER.md.
 `test/flavour` is a managed example, its provider a stub that signs in
 by itself and hands out `test/flavour/stub.ovpn`, a profile of your own
 server carrying its credentials (not in git; without it the stub cannot
 connect):
 
     FLAVOUR=test/flavour scripts/mac-bootstrap.sh apps
+
+### The macOS agent
+
+With `apple.agent` (true), a managed flavour's provider runs in an agent
+on macOS instead of in the app: a launchd agent of the user's that the
+app registers (SMAppService) and the user sees among the login items.
+The account and the tunnel then outlive the app's window.  The agent is
+built with the flavour's `apple/` and `native` code; the macOS app with
+none of it, only the screens.  The iOS app is as before.
+
+    app (sandboxed) --XPC-->  uvpn-agent (sandboxed): the provider, its host
+           |                       |
+           | makes the VPN         | starts and stops it (SCNetworkConnection);
+           | configuration         | the profile into the app group
+           v                       v
+                     packet tunnel (app extension)
+
+- **The app and the agent** meet over XPC, the agent's Mach service the
+  app group's name, `.agent`.  Each side checks the other's signature: the
+  same team, the other's identifier (the app's; the agent's, the app's
+  `.agent`).  The agent sends its status and log to a client only after
+  its first call (`hello`), which the check has passed.  A debug build
+  without a team (unsigned, ad hoc) checks nothing; a release build
+  without one refuses every peer.  The requirement is the team and the
+  identifier, so any build of them passes, an older one or a development
+  build with `get-task-allow` (into which another program of the user's
+  may inject) included; so is the app hardened only in a flavour with an
+  agent.  The agent takes the app it serves from its own signature, never
+  from the bundle around it.  A Mac App Store build, signed by Apple, will
+  need another requirement.
+- **The agent and the tunnel**: the app makes the managed configuration
+  once; the agent, no NetworkExtension app of its own, starts and stops it
+  through SystemConfiguration, as `scutil --nc` does, and writes the
+  profile to the app group's managed store, where the tunnel reads it.
+  A running tunnel's down is told apart by the connection's extended
+  status, its VPN's `LastCause`: 1 for a stop command (the agent's,
+  Control Center's, System Settings'), others the tunnel's own end (3: it
+  stopped itself).  The key is not documented (measured on macOS 26);
+  without it a down is the tunnel's failure, never a hold the user did
+  not ask for.  A start's down is its failure,
+  whatever ended it: its LastCause may be an older session's.  A start
+  that shows nothing within 30 s fails, and is stopped; a replace whose
+  stop shows nothing is asked again, and fails on its down.
+- **Lifetimes**: the agent outlives the app.  It watches its own program
+  (every 10 s): replaced (an update), it ends and launchd starts the new
+  one; gone for a minute (the app removed), it stops the tunnel it
+  started and ends for good.  It runs from login (`RunAtLoad`), signed in
+  or not, as uvpn-windows' service runs the provider for the user at the
+  console: a tunnel the user left connected comes back.  A build of the
+  flavour without `apple.agent` does not unregister it: the user removes
+  the login item.  A provider
+  that crashes takes the agent with it, and launchd starts it again
+  (every 10 s at most, without end).  One the build names but does not
+  have leaves the agent up, saying so in the app's log.  The app reaches
+  it again whenever it ends.
+
+An unsigned build runs, but the agent and the tunnel do not share the
+app group's container: the managed profile is not found.
 
 The same steps run in CI (`.github/workflows/engine.yml`), on an Intel
 runner; on Apple silicon the arm64 slices are the ones that run.

@@ -38,10 +38,11 @@ targetTemplates:
     type: application
     sources:
       - App
-      # flavour.json and assets as resources, apple/ as sources
+      # flavour.json and assets as resources; its apple/ sources go in by
+      # scripts/build-apps.sh, to the app or to the macOS agent
       - path: ${FLAVOUR_DIR}
         name: Flavour
-        excludes: ["src", "native", "${FLAVOUR_NATIVE}", "*.sh"]
+        excludes: ["src", "native", "${FLAVOUR_NATIVE}", "apple", "*.sh"]
     dependencies:
       - package: UvpnKit
         product: UvpnUI

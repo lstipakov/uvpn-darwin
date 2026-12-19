@@ -37,14 +37,36 @@ if [ -n "$native" ]; then
         die "apple.native: $native is no folder with a module.modulemap"
 fi
 mode=$(json mode vanilla)
+agent=$(json apple.agent false)
+if [ "$agent" = true ]; then
+    [ "$mode" = managed ] || die "apple.agent: for managed mode only"
+    [ -d "$flavour/apple" ] || die "apple.agent: the agent hosts the flavour's provider, apple/: there is none"
+fi
 
 # Apps/project.yml's include: what this flavour adds to the app of
-# platform $1 (iOS, macOS)
+# platform $1 (iOS, macOS).  XcodeGen merges it into the template's
+# targets, lists appended (sources, dependencies), so each key is written
+# once per target.  With apple.agent the macOS app is the agent's client:
+# the flavour's code is the agent's, none of it the app's.
 app() {
     t=uvpn-$(echo "$1" | tr A-Z a-z)
+    if [ "$agent" = true ] && [ "$1" = macOS ]; then
+        agent_app "$t"
+        agent "$t"
+        return
+    fi
+    [ -d "$flavour/apple" ] || [ -n "$native" ] || { [ "$mode" = managed ] && [ "$1" = macOS ]; } || return 0
+    echo "  $t:"
+    # the flavour's Swift: its provider, in managed mode
+    if [ -d "$flavour/apple" ]; then
+        cat <<EOF
+    sources:
+      - path: "$flavour/apple"
+        group: Flavour
+EOF
+    fi
     if [ "$mode" = managed ] && [ "$1" = macOS ]; then
         cat <<EOF
-  $t:
     entitlements:
       properties:
         # the provider runs in the app: its controller, a sign-in's
@@ -53,24 +75,126 @@ app() {
         com.apple.security.network.server: true
         keychain-access-groups: ["\$(AppIdentifierPrefix)\$(PRODUCT_BUNDLE_IDENTIFIER)"]
 EOF
-        [ -z "$native" ] || native_of "$1" "$t" written
-    elif [ -n "$native" ]; then
-        native_of "$1" "$t"
     fi
+    [ -n "$native" ] || return 0
+    echo "    dependencies:"
+    native_dependencies "$t"
+    echo "    settings:"
+    echo "      base:"
+    native_include
+    native_target "$1" "$t"
 }
 
-# the flavour's C code, with the engine's OpenSSL, for $1's app $2 ($3:
-# the app's key is written already)
-native_of() {
-    [ -n "${3:-}" ] || echo "  $2:"
+# macOS's agent, for the app $1: the agent in the app's Contents/MacOS,
+# its launchd property list, its Mach service the app group's
+# (docs/MAC.md).  agent_app writes the app's keys, agent the agent's
+# target: the flavour's provider and its native code.
+agent_app() {
     cat <<EOF
+  $1:
     dependencies:
-      - target: $2-native
-      - framework: "$root/build/engine/OpenSSL.xcframework"
-        embed: false
+      - target: $1-agent
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
     settings:
       base:
-        SWIFT_INCLUDE_PATHS: "\$(inherited) \"$flavour/$native\""
+        # the agent trusts the app's signature: nothing loaded into it
+        ENABLE_HARDENED_RUNTIME: YES
+    postBuildScripts:
+      - name: The agent's launchd property list
+        inputFiles: ["\$(TARGET_BUILD_DIR)/\$(INFOPLIST_PATH)"]
+        outputFiles: ["\$(TARGET_BUILD_DIR)/\$(CONTENTS_FOLDER_PATH)/Library/LaunchAgents/\$(PRODUCT_BUNDLE_IDENTIFIER).agent.plist"]
+        script: |
+EOF
+    sed 's/^/          /' <<'EOF'
+set -eu
+b=/usr/libexec/PlistBuddy
+group=$($b -c 'Print :UvpnAppGroup' "$TARGET_BUILD_DIR/$INFOPLIST_PATH")
+dir=$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Library/LaunchAgents
+p=$dir/$PRODUCT_BUNDLE_IDENTIFIER.agent.plist
+mkdir -p "$dir"
+rm -f "$p"
+$b -c "Add :Label string $PRODUCT_BUNDLE_IDENTIFIER.agent" \
+   -c "Add :BundleProgram string Contents/MacOS/uvpn-agent" \
+   -c "Add :AssociatedBundleIdentifiers array" \
+   -c "Add :AssociatedBundleIdentifiers:0 string $PRODUCT_BUNDLE_IDENTIFIER" \
+   -c "Add :MachServices dict" \
+   -c "Add :MachServices:$group.agent bool true" \
+   -c "Add :RunAtLoad bool true" \
+   -c "Add :KeepAlive dict" \
+   -c "Add :KeepAlive:SuccessfulExit bool false" "$p"
+EOF
+}
+agent() {
+    cat <<EOF
+  $1-agent:
+    type: tool
+    platform: macOS
+    sources:
+      - "$root/Apps/Agent"
+      - path: "$flavour/apple"
+        group: Flavour
+    dependencies:
+      - package: UvpnKit
+        product: UvpnManaged
+EOF
+    [ -z "$native" ] || native_dependencies "$1-agent"
+    cat <<EOF
+    settings:
+      base:
+        PRODUCT_NAME: uvpn-agent
+        PRODUCT_BUNDLE_IDENTIFIER: $FLAVOUR_BUNDLE.macos.agent
+        # a sandboxed program's container is its bundle identifier's: in
+        # an Info.plist in the program, its signing identifier too (the
+        # one the app checks, Agent.identifier)
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+EOF
+    [ -z "$native" ] || native_include
+    cat <<EOF
+    info:
+      path: Generated/macos/agent-Info.plist
+      properties:
+        CFBundleIdentifier: \$(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleName: \$(PRODUCT_NAME)
+        # the agent's own: its main bundle's dictionary is this embedded
+        # Info.plist, not the app's (ProfileStore.appGroup, Agent.service)
+        UvpnAppGroup: \$(TeamIdentifierPrefix)$FLAVOUR_BUNDLE
+    entitlements:
+      path: Generated/macos/agent.entitlements
+      properties:
+        # a sandboxed app's launch agent must be sandboxed (SMAppService);
+        # the provider runs in it: its controller, a sign-in's redirect to
+        # 127.0.0.1.  No keychain group: a program has no provisioning
+        # profile; the provider's secrets are in the login keychain.
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.network.server: true
+        # the managed profile, where the tunnel reads it
+        com.apple.security.application-groups: ["\$(TeamIdentifierPrefix)$FLAVOUR_BUNDLE"]
+EOF
+    [ -z "$native" ] || native_target macOS "$1-agent"
+}
+
+# The flavour's native code (apple.native), for the target $2 of platform
+# $1: its dependencies (list items, under the target's dependencies), its
+# Swift include path (under settings.base), its static library's target
+# (after the target's keys).
+native_dependencies() {
+    cat <<EOF
+      - target: $1-native
+      - framework: "$root/build/engine/OpenSSL.xcframework"
+        embed: false
+EOF
+}
+native_include() {
+    echo "        SWIFT_INCLUDE_PATHS: \"\$(inherited) \\\"$flavour/$native\\\"\""
+}
+native_target() {
+    cat <<EOF
   $2-native:
     type: library.static
     platform: $1
@@ -93,7 +217,7 @@ EOF
 mkdir -p "$root/Apps/Generated"
 {
     echo "# written by scripts/build-apps.sh for $flavour"
-    if [ "$mode" = managed ] || [ -n "$native" ]; then
+    if [ -d "$flavour/apple" ] || [ "$mode" = managed ] || [ -n "$native" ]; then
         echo "targets:"
         app iOS
         app macOS

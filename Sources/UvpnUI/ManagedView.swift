@@ -14,17 +14,17 @@ import UvpnManaged
 import UvpnNet
 
 struct ManagedView: View {
-    var host: ProviderHost
+    var host: any ManagedHost
     var controller: TunnelController
     var flavour: Flavour
     @State private var confirmingRemove = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var status: [String: String] {
+    private var status: [String: String]? {
         #if DEBUG
         if let s = Demo.managed { return s }
         #endif
-        return host.status
+        return host.fields
     }
 
     private var screen: ManagedScreen { ManagedScreen.of(status, texts: flavour.texts) }
@@ -85,7 +85,7 @@ struct ManagedView: View {
     }
 
     private var title: String {
-        let org = Clean.text(status["account-org"] ?? "", max: 64)
+        let org = Clean.text(status?["account-org"] ?? "", max: 64)
         return org.isEmpty ? flavour.product : org
     }
 
@@ -107,7 +107,7 @@ struct ManagedView: View {
     private func under(_ s: ManagedScreen) -> String? {
         if let u = s.under { return u }
         guard s.screen == "ready" || s.screen == "connected" else { return nil }
-        let user = Clean.text(status["account-user"] ?? "", max: 64)
+        let user = Clean.text(status?["account-user"] ?? "", max: 64)
         return user.isEmpty ? nil : user
     }
 
