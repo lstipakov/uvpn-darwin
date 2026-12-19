@@ -18,7 +18,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 flavour=$(cd "${1:-$root/flavour/uvpn}" && pwd)
 build=${2:-$root/build}
 
-json() { plutil -extract "$1" raw -o - "$flavour/flavour.json" 2>/dev/null || echo "$2"; }
+# some macOS versions print plutil's error on stdout
+json() { v=$(plutil -extract "$1" raw -o - "$flavour/flavour.json" 2>/dev/null) || v=$2; echo "$v"; }
 
 # read by Apps/project.yml
 FLAVOUR_DIR=$flavour
