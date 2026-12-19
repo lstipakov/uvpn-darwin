@@ -150,6 +150,9 @@ public struct MainView: View {
         .tint(Theme.accent)
         .task {
             controller.start()
+            // the provider is told where the tunnel stands: one that outlived
+            // the app (iOS) is up, not to be started again
+            await controller.loaded()
             host?.start()
             #if DEBUG
             if Demo.phase == "log" {

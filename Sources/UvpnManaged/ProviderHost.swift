@@ -39,6 +39,10 @@ public protocol ManagedTunnel: AnyObject {
     var phase: TunnelPhase { get }
     /// Start the managed tunnel with @profile, or replace the running one.
     func startManaged(_ profile: Data)
+    /// The managed tunnel is up, or on its way, with @profile already: a
+    /// host started again finds the provider's tunnel so (it outlived the
+    /// app, or the agent).
+    func runs(_ profile: Data) -> Bool
     /// Stop it, and any start on its way.
     func stopTunnel()
     /// Drop the provider's stored profile, and anything that could run it
@@ -83,7 +87,8 @@ public final class ProviderHost {
         let provider = provider
         queue.async { provider.start(link: link) }
         log("provider: started")
-        // told where the tunnel stands at once
+        // told where the tunnel stands at once: as it is now
+        if let tunnel { phase = tunnel.phase }
         lastEvent = Phost.eventTunnel(phostTunnel)
         send(lastEvent)
         ticking = Task { [weak self] in
@@ -133,8 +138,14 @@ public final class ProviderHost {
     private func act(_ r: Phost.Reply) {
         switch r.action {
         case .start(let profile):
-            starting = true
             stopping = false
+            if let tunnel, tunnel.runs(profile) {
+                // nothing to replace: a restart would drop the tunnel
+                log("provider: the tunnel runs this profile already")
+                if tunnel.phase.state == .up { phost.tunnelUp() }
+                return
+            }
+            starting = true
             tunnel?.startManaged(profile)
         case .stop:
             stopTunnel()

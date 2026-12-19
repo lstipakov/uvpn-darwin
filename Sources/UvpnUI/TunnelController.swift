@@ -44,6 +44,9 @@ public final class TunnelController {
     private var replacing = false
     /// the managed start on its way, if any
     private var managedStart = ManagedStart()
+    /// a replace's profile, stored once the old tunnel is down: until
+    /// then the stored one is the one running (runs())
+    private var replacement: Data?
 
     /// @tunnelBundleID: the packet tunnel extension's bundle identifier.
     public init(tunnelBundleID: String, store: ProfileStore = .shared) {
@@ -78,6 +81,10 @@ public final class TunnelController {
         polling?.cancel()
         polling = nil
     }
+
+    /// Once the configuration is loaded: the tunnel's phase is then its
+    /// own, not down for want of it.
+    public func loaded() async { await load() }
 
     // MARK: the tunnel
 
@@ -257,6 +264,10 @@ public final class TunnelController {
             failure = nil
             let g = managedStart.generation
             do {
+                if let p = replacement {
+                    replacement = nil
+                    try ProfileStore.managed.add(ProfileStore.managedName, text: p, replacing: true)
+                }
                 try await start(ProfileStore.managedName, managed: true, generation: g)
             } catch {
                 if managedStart.failed(g) { failure = error.localizedDescription }
@@ -345,13 +356,14 @@ extension TunnelController: ManagedTunnel {
             // stopped before it ran
             guard managedStart.current(g) else { return }
             do {
-                try ProfileStore.managed.add(ProfileStore.managedName, text: profile, replacing: true)
                 // until uvpn can reload a running tunnel, a replace is a
                 // stop, then a start
                 if plan == .replace {
+                    replacement = profile
                     replacing = true
                     manager?.connection.stopVPNTunnel()
                 } else {
+                    try ProfileStore.managed.add(ProfileStore.managedName, text: profile, replacing: true)
                     try await start(ProfileStore.managedName, managed: true, generation: g)
                 }
                 await poll()
@@ -365,8 +377,17 @@ extension TunnelController: ManagedTunnel {
 
     public func stopTunnel() {
         replacing = false
+        replacement = nil
         managedStart.cancel()
         manager?.connection.stopVPNTunnel()
+    }
+
+    public func runs(_ profile: Data) -> Bool {
+        // connecting or up, ours, nothing of ours under way (a tunnel on
+        // its way down is no longer running)
+        !replacing && !managedStart.wanted && activeManaged
+            && [.connecting, .up].contains(systemState)
+            && (try? Data(contentsOf: ProfileStore.managed.url(ProfileStore.managedName))) == profile
     }
 
     public func forgetManaged() {

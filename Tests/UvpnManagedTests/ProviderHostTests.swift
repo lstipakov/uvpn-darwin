@@ -29,6 +29,9 @@ final class FakeTunnel: ManagedTunnel {
     var forgot = 0
 
     func startManaged(_ profile: Data) { started.append(profile) }
+    /// the profile the test says runs
+    var running: Data?
+    func runs(_ profile: Data) -> Bool { running == profile }
     func stopTunnel() { stops += 1 }
     func forgetManaged() { forgot += 1 }
 }
@@ -88,6 +91,24 @@ private func until(_ cond: () -> Bool) async -> Bool {
         set(TunnelPhase(.up, managed: true))
         #expect(host.status["state"] == "connected")
         #expect(await until { provider.has { $0["ev"] == "tunnel" && $0["state"] == "up" && $0["owner"] == "self" } })
+    }
+
+    @Test func aTunnelThatOutlivedTheHostIsToldUp() async {
+        // up when the host is made: the app started again (iOS), or the
+        // agent
+        tunnel.phase = TunnelPhase(.up, managed: true)
+        tunnel.started = [profile]
+        tunnel.running = profile
+        #expect(await started())
+        #expect(await until { provider.has { $0["ev"] == "tunnel" && $0["state"] == "up" } })
+        #expect(!provider.has { $0["ev"] == "tunnel" && $0["state"] == "down" })
+
+        // the provider's start with that very profile replaces nothing
+        provider.send(.request("account-set", id: "1", [("state", "signed-in"), ("user", "ann")]))
+        provider.send(.request("tunnel-up", id: "2", body: profile))
+        #expect(await until { provider.has { $0["id"] == "2" } })
+        #expect(tunnel.started == [profile] && tunnel.stops == 0)
+        #expect(host.status["state"] == "connected")
     }
 
     @Test func disconnectHolds() async {
@@ -259,6 +280,7 @@ final class LateTunnel: ManagedTunnel {
     }
 
     func startManaged(_ profile: Data) { saving.append((start.begin(system: system).generation, profile)) }
+    func runs(_ profile: Data) -> Bool { false }
 
     func stopTunnel() {
         stops += 1
