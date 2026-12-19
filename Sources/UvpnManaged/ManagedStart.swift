@@ -71,4 +71,50 @@ public struct ManagedStart: Sendable {
             return .failed
         }
     }
+
+    // MARK: the owner's steps, after each await
+
+    public enum Plan: Equatable, Sendable {
+        case start
+        /// stop the tunnel there is, then start
+        case replace
+    }
+
+    /// A new start, the system's tunnel being @s: its generation, and
+    /// whether it replaces.  One issued but not yet seen running is
+    /// replaced, not started over.
+    public mutating func begin(system s: TunnelPhase.State) -> (generation: Int, plan: Plan) {
+        let replace = s != .down || issued
+        return (begin(), replace ? .replace : .start)
+    }
+
+    public enum Step: Equatable, Sendable {
+        /// hand it to the system
+        case go
+        case giveUp
+        /// give up, and disable the configuration just saved
+        case disable
+    }
+
+    /// Start @g's configuration is saved, @enabled, at @t; @profileKept:
+    /// its profile is still stored.
+    public mutating func saved(_ g: Int, at t: Double, profileKept: Bool, enabled: Bool) -> Step {
+        if issue(g, at: t) { return .go }
+        // signed out meanwhile: it must not run from Settings
+        return Self.mustDisable(managed: true, enabled: enabled, profileKept: profileKept) ? .disable : .giveUp
+    }
+
+    /// Start @g failed: true if that is a failure to report, false if it
+    /// ended before (a stop, a newer start).
+    public mutating func failed(_ g: Int) -> Bool {
+        guard current(g) else { return false }
+        cancel()
+        return true
+    }
+
+    /// A saved configuration must be disabled: it is the provider's,
+    /// enabled, and its profile is gone.
+    public static func mustDisable(managed: Bool, enabled: Bool, profileKept: Bool) -> Bool {
+        managed && enabled && !profileKept
+    }
 }

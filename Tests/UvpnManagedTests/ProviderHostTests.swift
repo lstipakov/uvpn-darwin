@@ -248,7 +248,7 @@ final class LateTunnel: ManagedTunnel {
         start.wanted ? TunnelPhase(.connecting, managed: true) : TunnelPhase(system, managed: system != .down)
     }
 
-    func startManaged(_ profile: Data) { saving.append((start.begin(), profile)) }
+    func startManaged(_ profile: Data) { saving.append((start.begin(system: system).generation, profile)) }
 
     func stopTunnel() {
         stops += 1
@@ -259,7 +259,9 @@ final class LateTunnel: ManagedTunnel {
 
     /// The configuration is saved: the starts on their way go on.
     func saved() {
-        for (g, p) in saving where start.issue(g, at: 0) { issued.append(p) }
+        for (g, p) in saving where start.saved(g, at: 0, profileKept: true, enabled: true) == .go {
+            issued.append(p)
+        }
         saving = []
         report(at: 0)
     }

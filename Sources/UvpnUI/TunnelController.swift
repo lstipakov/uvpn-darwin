@@ -107,14 +107,17 @@ public final class TunnelController {
         // a saved manager is usable only once loaded again
         try await m.loadFromPreferences()
         manager = m
-        if let generation, !managedStart.issue(generation, at: ProcessInfo.processInfo.systemUptime) {
-            // signed out meanwhile: the configuration just saved must not
-            // run from Settings
-            if !ProfileStore.managed.names().contains(name), m.isEnabled {
+        if let generation {
+            switch managedStart.saved(generation, at: ProcessInfo.processInfo.systemUptime,
+                                      profileKept: ProfileStore.managed.names().contains(name),
+                                      enabled: m.isEnabled) {
+            case .go: break
+            case .giveUp: return
+            case .disable:
                 m.isEnabled = false
                 try? await m.saveToPreferences()
+                return
             }
-            return
         }
         try m.connection.startVPNTunnel(options: ["profile": name as NSString,
                                                   "managed": NSNumber(value: managed)])
@@ -256,10 +259,7 @@ public final class TunnelController {
             do {
                 try await start(ProfileStore.managedName, managed: true, generation: g)
             } catch {
-                if managedStart.current(g) {
-                    managedStart.cancel()
-                    failure = error.localizedDescription
-                }
+                if managedStart.failed(g) { failure = error.localizedDescription }
             }
         }
         // a start refused between two polls: never seen connecting
@@ -340,9 +340,7 @@ extension TunnelController: ManagedTunnel {
     }
 
     public func startManaged(_ profile: Data) {
-        // one issued but not yet seen running is replaced, not started over
-        let running = systemState != .down || managedStart.issued
-        let g = managedStart.begin()
+        let (g, plan) = managedStart.begin(system: systemState)
         Task {
             // stopped before it ran
             guard managedStart.current(g) else { return }
@@ -350,7 +348,7 @@ extension TunnelController: ManagedTunnel {
                 try ProfileStore.managed.add(ProfileStore.managedName, text: profile, replacing: true)
                 // until uvpn can reload a running tunnel, a replace is a
                 // stop, then a start
-                if running {
+                if plan == .replace {
                     replacing = true
                     manager?.connection.stopVPNTunnel()
                 } else {
@@ -359,8 +357,7 @@ extension TunnelController: ManagedTunnel {
                 await poll()
             } catch {
                 // stopped meanwhile: no failure
-                guard managedStart.current(g) else { return }
-                managedStart.cancel()
+                guard managedStart.failed(g) else { return }
                 host?.tunnelChanged(phase, failure: error.localizedDescription)
             }
         }
@@ -375,7 +372,8 @@ extension TunnelController: ManagedTunnel {
     public func forgetManaged() {
         try? ProfileStore.managed.remove(ProfileStore.managedName)
         // the saved configuration would run it from Settings, without the app
-        guard let m = manager, activeManaged, m.isEnabled else { return }
+        guard let m = manager,
+              ManagedStart.mustDisable(managed: activeManaged, enabled: m.isEnabled, profileKept: false) else { return }
         m.isEnabled = false
         Task { try? await m.saveToPreferences() }
     }

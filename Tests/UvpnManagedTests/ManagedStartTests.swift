@@ -57,6 +57,81 @@ import Testing
         #expect(early == .pending && connecting == .pending && refused == .failed && !s.wanted)
     }
 
+    @Test func aStartWithTheTunnelDownStarts() {
+        var s = ManagedStart()
+        let (_, plan) = s.begin(system: .down)
+        #expect(plan == .start)
+    }
+
+    @Test func aStartWithATunnelReplaces() {
+        var s = ManagedStart()
+        let (_, plan) = s.begin(system: .up)
+        #expect(plan == .replace)
+    }
+
+    @Test func aStartIssuedNotYetRunningIsReplaced() {
+        // the system still says down: started over, it would run twice
+        var s = ManagedStart()
+        let (g, _) = s.begin(system: .down)
+        _ = s.issue(g, at: 0)
+        let (_, plan) = s.begin(system: .down)
+        #expect(plan == .replace)
+    }
+
+    @Test func savedAndCurrentGoesOn() {
+        var s = ManagedStart()
+        let (g, _) = s.begin(system: .down)
+        let step = s.saved(g, at: 0, profileKept: true, enabled: true)
+        #expect(step == .go && s.issued)
+    }
+
+    @Test func stoppedWhileSavingGivesUp() {
+        var s = ManagedStart()
+        let (g, _) = s.begin(system: .down)
+        s.cancel()
+        let step = s.saved(g, at: 0, profileKept: true, enabled: true)
+        #expect(step == .giveUp && !s.issued)
+    }
+
+    @Test func signedOutWhileSavingDisables() {
+        // the sign-out stopped it and forgot the profile before the manager
+        // was there to disable
+        var s = ManagedStart()
+        let (g, _) = s.begin(system: .down)
+        s.cancel()
+        let step = s.saved(g, at: 0, profileKept: false, enabled: true)
+        #expect(step == .disable)
+    }
+
+    @Test func stoppedBeforeTheTaskRanGivesUp() {
+        var s = ManagedStart()
+        let (g, _) = s.begin(system: .down)
+        s.cancel()
+        #expect(!s.current(g))
+    }
+
+    @Test func anErrorAfterAStopIsNoFailure() {
+        var s = ManagedStart()
+        let (g, _) = s.begin(system: .down)
+        s.cancel()
+        let reported = s.failed(g)
+        #expect(!reported)
+    }
+
+    @Test func anErrorOfTheCurrentStartIsAFailure() {
+        var s = ManagedStart()
+        let (g, _) = s.begin(system: .down)
+        let reported = s.failed(g)
+        #expect(reported && !s.wanted)
+    }
+
+    @Test func forgettingDisablesOnlyTheProvidersEnabledConfiguration() {
+        #expect(ManagedStart.mustDisable(managed: true, enabled: true, profileKept: false))
+        #expect(!ManagedStart.mustDisable(managed: false, enabled: true, profileKept: false))
+        #expect(!ManagedStart.mustDisable(managed: true, enabled: false, profileKept: false))
+        #expect(!ManagedStart.mustDisable(managed: true, enabled: true, profileKept: true))
+    }
+
     @Test func downNeverConnectingIsAFailureAfterTheGrace() {
         // refused between two samples: connecting never seen
         var s = ManagedStart()
