@@ -19,11 +19,14 @@ struct ConnectionView: View {
                 tile("Upload", rate: traffic.rate.tx, total: traffic.totalTx, colour: Theme.upload)
             }
             Card {
-                Label11(text: "Last 60 seconds").padding([.horizontal, .top], 12)
+                HStack(alignment: .firstTextBaseline) {
+                    Label11(text: "Last 60 seconds")
+                    Spacer(minLength: 8)
+                    Text("peak \(Format.rate(max(traffic.peak.rx, traffic.peak.tx)))")
+                        .font(Theme.small).foregroundStyle(Theme.dim)
+                }
+                .padding([.horizontal, .top], 12)
                 TrafficGraph(history: traffic.history).frame(height: 90).padding(12)
-                Text("peak \(Format.rate(max(traffic.peak.rx, traffic.peak.tx)))")
-                    .font(Theme.small).foregroundStyle(Theme.dim)
-                    .padding([.horizontal, .bottom], 12)
             }
             if !status.peers.isEmpty { PeersCard(peers: status.peers, rates: traffic.peers) }
         }
@@ -126,12 +129,15 @@ struct PeersCard: View {
     }
 
     @ViewBuilder private func details(_ p: PeerStatus) -> some View {
+        // three lines at most: the link, the addresses, the names
         VStack(alignment: .leading, spacing: 3) {
-            if !p.remote.isEmpty { detail(p.proto.isEmpty ? p.remote : "\(p.remote) \(p.proto)") }
-            if p.state == "up", let u = p.uptime { detail("up \(Format.uptime(u))") }
-            let addrs = [p.vpn4, p.vpn6].filter { !$0.isEmpty }
-            if !addrs.isEmpty { detail(addrs.joined(separator: "  ")) }
-            if !p.routes.isEmpty { detail("routes \(p.routes.joined(separator: ", "))") }
+            let up = p.state == "up" ? p.uptime.map { "up \(Format.uptime($0))" } : nil
+            // the remote is the name, as a rule: not said twice
+            let link = [p.remote == p.name ? "" : p.remote, p.proto, up ?? ""].filter { !$0.isEmpty }
+            if !link.isEmpty { detail(link.joined(separator: " · ")) }
+            let net = [p.vpn4, p.vpn6].filter { !$0.isEmpty }
+                + (p.routes.isEmpty ? [] : ["routes \(p.routes.joined(separator: ", "))"])
+            if !net.isEmpty { detail(net.joined(separator: " · ")) }
             if !p.dns.isEmpty {
                 detail(p.domains.isEmpty ? "DNS \(p.dns.joined(separator: ", ")) for all names"
                        : "DNS \(p.dns.joined(separator: ", ")) for \(p.domains.joined(separator: ", "))")
