@@ -7,11 +7,17 @@
 
 import SwiftUI
 
-struct LogView: View {
+/// The tunnel's log: a sheet on iOS, its own window on macOS (the app's
+/// Window scene of id [windowID]), which can be resized or full screen.
+public struct LogView: View {
+    public static let windowID = "log"
+
     var controller: TunnelController
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
+    public init(controller: TunnelController) { self.controller = controller }
+
+    public var body: some View {
         NavigationStack {
             ScrollViewReader { scroll in
                 ScrollView {

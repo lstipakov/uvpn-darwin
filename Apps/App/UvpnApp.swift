@@ -25,6 +25,15 @@ struct UvpnApp: App {
         .defaultSize(width: 380, height: 690)
         .windowResizability(.contentSize)
         #endif
+        #if os(macOS)
+        // the log in a window of its own: resized, or full screen
+        Window("Log", id: LogView.windowID) {
+            LogView(controller: app.controller)
+        }
+        .defaultSize(width: 720, height: 520)
+        // opened from the app, not by itself at launch
+        .restorationBehavior(.disabled)
+        #endif
     }
 }
 

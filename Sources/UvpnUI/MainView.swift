@@ -33,6 +33,9 @@ public struct MainView: View {
     @State private var answer = ""
     @State private var signIn: (url: URL, peer: String)?
     @Environment(\.openURL) private var openURL
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
     /// @host: managed mode's, with its @flavour.
     public init(controller: TunnelController, host: ProviderHost? = nil, flavour: Flavour = .uvpn) {
@@ -68,7 +71,13 @@ public struct MainView: View {
                 } else {
                     vanilla
                 }
-                Button("Show log") { showingLog = true }
+                Button("Show log") {
+                    #if os(macOS)
+                    openWindow(id: LogView.windowID)
+                    #else
+                    showingLog = true
+                    #endif
+                }
                     .buttonStyle(LinkButtonStyle(color: Theme.dim))
                     .padding(.vertical, Theme.logRoom)
             }
@@ -111,13 +120,22 @@ public struct MainView: View {
             controller.start()
             host?.start()
             #if DEBUG
-            showingLog = Demo.phase == "log"
+            if Demo.phase == "log" {
+                #if os(macOS)
+                openWindow(id: LogView.windowID)
+                #else
+                showingLog = true
+                #endif
+            }
             #endif
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .text]) { result in
             if case .success(let url) = result { controller.importProfile(url) }
         }
+        #if !os(macOS)
+        // macOS: a window of its own (LogView.windowID)
         .sheet(isPresented: $showingLog) { LogView(controller: controller) }
+        #endif
         .alert("Authentication", isPresented: challengeShown) {
             if case .challenge(_, let echo) = controller.prompt?.kind, echo {
                 TextField("Enter your code", text: $answer)
