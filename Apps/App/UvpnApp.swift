@@ -52,7 +52,14 @@ final class AppModel {
             host = nil
             return
         }
-        let host = ProviderHost(provider: Self.makeProvider(), tunnel: controller) { [controller] line in
+        guard let provider = flavourProvider() else {
+            fatalError("flavour.json: apple.provider names no provider in the app")
+        }
+        // the app's keychain group
+        let services = ProviderServices(
+            secrets: KeychainSecrets(service: Bundle.main.bundleIdentifier!, dataProtection: true),
+            browser: SignInPage())
+        let host = ProviderHost(provider: provider, tunnel: controller, services: services) { [controller] line in
             controller.note(line)
         }
         controller.host = host
@@ -71,16 +78,4 @@ final class AppModel {
         }
     }
 
-    /// The provider flavour.json names (apple.provider), an NSObject
-    /// subclass with that Objective-C name.
-    private static func makeProvider() -> any Provider {
-        let url = Bundle.main.url(forResource: "flavour", withExtension: "json")!
-        let json = (try? JSONSerialization.jsonObject(with: Data(contentsOf: url))) as? [String: Any]
-        guard let name = (json?["apple"] as? [String: Any])?["provider"] as? String,
-              let type = NSClassFromString(name) as? NSObject.Type,
-              let provider = type.init() as? any Provider else {
-            fatalError("flavour.json: apple.provider names no provider in the app")
-        }
-        return provider
-    }
 }

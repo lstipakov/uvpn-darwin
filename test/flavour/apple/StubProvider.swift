@@ -8,8 +8,9 @@
 // connects: signed in is connected.  Connect after the user's Disconnect
 // sends the profile again; nothing else does: a tunnel that went down
 // stays down.  Its pretend controller hands out stub.ovpn, a profile the
-// developer puts in the flavour's folder.  The session (signed in, enrolled) survives a restart of
-// the app; a real provider keeps its tokens in the keychain.
+// developer puts in the flavour's folder.  The session (signed in,
+// enrolled) survives a restart of the app: in the store the host gives
+// it (link.secrets), where a real provider keeps its keys and tokens.
 //
 // Copyright (C) 2026 Clavenza Srl
 // Author: Antonio Quartulli <antonio@clavenza.it>
@@ -30,19 +31,35 @@ final class StubProvider: NSObject, Provider {
     }
 
     private let state = Mutex(State())
-    private var defaults: UserDefaults { .standard }
+    private var secrets: (any ProviderSecrets)? { state.withLock { $0.link?.secrets } }
     private static let user = "demo@example.com"
     private static let organisation = "Example"
     private static let signInDelay = 1.0
 
     private var signedIn: Bool {
-        get { defaults.bool(forKey: "stub.signed-in") }
-        set { defaults.set(newValue, forKey: "stub.signed-in") }
+        get { flag("signed-in") }
+        set { flag("signed-in", newValue) }
     }
 
     private var enrolled: Bool {
-        get { defaults.bool(forKey: "stub.enrolled") }
-        set { defaults.set(newValue, forKey: "stub.enrolled") }
+        get { flag("enrolled") }
+        set { flag("enrolled", newValue) }
+    }
+
+    /// A store that cannot be read is not an empty one: a real provider
+    /// says so (an account error) rather than sign in or enrol over its
+    /// keys.  The stub only logs it.
+    private func flag(_ name: String) -> Bool {
+        do {
+            return try secrets?.get(name) != nil
+        } catch {
+            log("the session cannot be read: \(error)")
+            return false
+        }
+    }
+
+    private func flag(_ name: String, _ on: Bool) {
+        _ = on ? secrets?.put(name, Data([1])) : secrets?.delete(name)
     }
 
     func start(link: ProviderLink) {

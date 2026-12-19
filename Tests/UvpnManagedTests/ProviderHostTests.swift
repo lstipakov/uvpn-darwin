@@ -54,7 +54,7 @@ private func until(_ cond: () -> Bool) async -> Bool {
     let profile = Data("client\nremote vpn.example.com 1194\n".utf8)
 
     init() {
-        host = ProviderHost(provider: provider, tunnel: tunnel, log: { _ in })
+        host = ProviderHost(provider: provider, tunnel: tunnel, services: .none, log: { _ in })
     }
 
     private func started() async -> Bool {
@@ -195,7 +195,7 @@ private func until(_ cond: () -> Bool) async -> Bool {
     @Test func theProvidersLinesAreBounded() async {
         final class Lines { var all: [String] = [] }
         let lines = Lines()
-        let host = ProviderHost(provider: provider, tunnel: tunnel, log: { lines.all.append($0) })
+        let host = ProviderHost(provider: provider, tunnel: tunnel, services: .none, log: { lines.all.append($0) })
         host.start()
         #expect(await until { provider.link.withLock { $0 } != nil })
         for i in 0..<500 { provider.send(.request("log", id: "\(i)", [("text", "line \(i)")])) }
@@ -314,7 +314,7 @@ final class LateTunnel: ManagedTunnel {
     let profile = Data("client\nremote vpn.example.com 1194\n".utf8)
 
     init() {
-        host = ProviderHost(provider: provider, tunnel: tunnel, log: { _ in })
+        host = ProviderHost(provider: provider, tunnel: tunnel, services: .none, log: { _ in })
         tunnel.host = host
     }
 
@@ -359,4 +359,20 @@ final class LateTunnel: ManagedTunnel {
         #expect(host.status["tunnel-reason"] == "error")
         #expect(host.status["tunnel-text"] == "refused")
     }
+}
+
+extension ProviderServices {
+    /// none: a store that keeps nothing, a page never shown
+    static var none: ProviderServices { ProviderServices(secrets: NoSecrets(), browser: NoBrowser()) }
+}
+
+struct NoSecrets: ProviderSecrets {
+    func get(_ name: String) throws -> Data? { nil }
+    func put(_ name: String, _ data: Data) -> Bool { false }
+    func delete(_ name: String) -> Bool { true }
+}
+
+struct NoBrowser: ProviderBrowser {
+    func open(_ url: URL, ended: @escaping @Sendable (String) -> Void) { ended("no browser") }
+    func close() {}
 }

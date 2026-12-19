@@ -58,6 +58,7 @@ public final class ProviderHost {
 
     private let phost = Phost()
     private let provider: any Provider
+    private let services: ProviderServices
     @ObservationIgnored private weak var tunnel: (any ManagedTunnel)?
     private let log: (String) -> Void
     private let queue = DispatchQueue(label: "io.uvpn.provider")
@@ -71,8 +72,11 @@ public final class ProviderHost {
     private var logWindow = (start: UInt64(0), lines: 0, dropped: 0)
     private var ticking: Task<Void, Never>?
 
-    public init(provider: any Provider, tunnel: any ManagedTunnel, log: @escaping (String) -> Void) {
+    /// @services: what the provider is given where it runs.
+    public init(provider: any Provider, tunnel: any ManagedTunnel, services: ProviderServices,
+                log: @escaping (String) -> Void) {
         self.provider = provider
+        self.services = services
         self.tunnel = tunnel
         self.log = log
         phase = tunnel.phase
@@ -81,9 +85,10 @@ public final class ProviderHost {
     /// Start the provider, once.
     public func start() {
         guard ticking == nil else { return }
-        let link = ProviderLink { [weak self] msg in
-            Task { @MainActor in self?.request(msg) }
-        }
+        // the main queue, not a Task: in the order sent
+        let link = ProviderLink(deliver: { [weak self] msg in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.request(msg) } }
+        }, services: services)
         let provider = provider
         queue.async { provider.start(link: link) }
         log("provider: started")
